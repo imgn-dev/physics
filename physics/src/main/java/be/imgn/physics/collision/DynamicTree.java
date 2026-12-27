@@ -10,17 +10,29 @@ import java.util.Arrays;
  * <p>Leaves store a fattened box, larger than the object, so that small movements leave the tree unchanged. Nodes live
  * in flat arrays; a proxy is the index of its leaf and stays the same until it is removed.
  *
- * <p>Reading from several threads at once is safe as long as no thread modifies the tree.
+ * <p>Reading from several threads at once is safe as long as no thread modifies the tree, except with
+ * {@link #findOverlaps}, which stores its result in the tree.
  */
 public final class DynamicTree {
 
     /** Marks the absence of a node. */
     public static final int NULL = -1;
 
+    /** More than the height of a balanced tree with as many nodes as fit in an array. */
+    private static final int MAX_HEIGHT = 64;
+
     /** How many margins larger than a fresh box a stored one may be, on each side, before it is replaced. */
     private static final float SHRINK_MARGINS = 4f;
 
     private final float margin;
+
+    /** The nodes that {@link #findOverlaps} still has to visit: at most one per level, and the tree is balanced. */
+    private final int[] stack = new int[MAX_HEIGHT];
+
+    /** The result of {@link #findOverlaps}. */
+    private int[] overlaps = new int[MAX_HEIGHT];
+
+    private final float[] combined = new float[Bounds.STRIDE];
     private final float[] scratch = new float[Bounds.STRIDE];
 
     private float[] boxes;
@@ -205,6 +217,43 @@ public final class DynamicTree {
         return height[node];
     }
 
+    /**
+     * Finds all objects whose stored box overlaps a box, in the same order as {@link #firstOverlap}. This is faster,
+     * but needs memory for the result.
+     *
+     * @param box an array holding the box
+     * @param offset the position of the box in the array
+     * @return the number of objects; {@link #overlap} returns each of them, until the next call
+     */
+    int findOverlaps(float[] box, int offset) {
+        int count = 0;
+        int depth = 0;
+        int node = root;
+        while (node != NULL) {
+            if (Bounds.overlap(boxes, Bounds.STRIDE * node, box, offset)) {
+                int first = child1[node];
+                if (first != NULL) {
+                    stack[depth] = child2[node];
+                    depth++;
+                    node = first;
+                    continue;
+                }
+                if (count == overlaps.length) {
+                    overlaps = Arrays.copyOf(overlaps, 2 * count);
+                }
+                overlaps[count] = node;
+                count++;
+            }
+            depth--;
+            node = depth < 0 ? NULL : stack[depth];
+        }
+        return count;
+    }
+
+    int overlap(int i) {
+        return overlaps[i];
+    }
+
     /** Walks the tree in depth-first order. Following parent links makes a stack unnecessary. */
     private int findOverlap(int start, float[] box, int offset) {
         int node = start;
@@ -259,6 +308,8 @@ public final class DynamicTree {
         child2[newParent] = leaf;
         parent[sibling] = newParent;
         parent[leaf] = newParent;
+        // A reused node still has its old values, which could be mistaken for being up to date.
+        height[newParent] = 0;
         replaceChild(oldParent, sibling, newParent);
         refitUpwards(newParent);
     }
@@ -306,19 +357,32 @@ public final class DynamicTree {
         refitUpwards(grandParent);
     }
 
+    /** Updates a node and its ancestors after a change below it, up to the first one that stays the same. */
     private void refitUpwards(int start) {
         int node = start;
         while (node != NULL) {
-            refit(node);
-            node = parent[balance(node)];
+            boolean changed = refit(node);
+            int top = balance(node);
+            if (!changed && top == node) {
+                return;
+            }
+            node = parent[top];
         }
     }
 
-    private void refit(int node) {
+    /** Updates the box and height of a node from its children, and returns whether they changed. */
+    private boolean refit(int node) {
+        int box = Bounds.STRIDE * node;
         int left = child1[node];
         int right = child2[node];
-        Bounds.union(boxes, Bounds.STRIDE * left, boxes, Bounds.STRIDE * right, boxes, Bounds.STRIDE * node);
-        height[node] = 1 + Math.max(height[left], height[right]);
+        Bounds.union(boxes, Bounds.STRIDE * left, boxes, Bounds.STRIDE * right, combined, 0);
+        int newHeight = 1 + Math.max(height[left], height[right]);
+        if (newHeight == height[node] && Bounds.equal(combined, 0, boxes, box)) {
+            return false;
+        }
+        System.arraycopy(combined, 0, boxes, box, Bounds.STRIDE);
+        height[node] = newHeight;
+        return true;
     }
 
     /**

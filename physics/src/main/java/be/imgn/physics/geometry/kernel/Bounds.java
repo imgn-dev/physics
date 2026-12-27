@@ -88,6 +88,15 @@ public final class Bounds {
                 && b[j + MIN_Y] <= a[i + MAX_Y];
     }
 
+    /** Whether two boxes are exactly the same. */
+    @SuppressWarnings("checkstyle:JavadocMethod")
+    public static boolean equal(float[] a, int i, float[] b, int j) {
+        return a[i + MIN_X] == b[j + MIN_X]
+                && a[i + MIN_Y] == b[j + MIN_Y]
+                && a[i + MAX_X] == b[j + MAX_X]
+                && a[i + MAX_Y] == b[j + MAX_Y];
+    }
+
     /** Whether the outer box contains the whole inner box. */
     @SuppressWarnings("checkstyle:JavadocMethod")
     public static boolean contains(float[] outer, int i, float[] inner, int j) {

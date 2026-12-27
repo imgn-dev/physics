@@ -166,9 +166,9 @@ public final class BroadPhase {
         float[] boxes = tree(proxy).boxes();
         int box = boxOffset(proxy);
         int data = tree(proxy).userData(proxy >> 1);
-        for (int leaf = tree.firstOverlap(boxes, box);
-                leaf != DynamicTree.NULL;
-                leaf = tree.nextOverlap(leaf, boxes, box)) {
+        int count = tree.findOverlaps(boxes, box);
+        for (int i = 0; i < count; i++) {
+            int leaf = tree.overlap(i);
             int other = 2 * leaf + kind;
             // When both moved, each finds the other: only the lowest proxy reports the pair.
             boolean reportedByOther = other < proxy && movedIndex[other] != NOT_MOVED;
