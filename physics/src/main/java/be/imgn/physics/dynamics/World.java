@@ -51,7 +51,7 @@ public final class World {
         joints = new Joints(bodies, capacity);
         contacts = new Contacts(bodies, shapes, joints, 2 * capacity);
         islands = new Islands(bodies, shapes, contacts, joints, capacity);
-        contactSolver = new ContactSolver(bodies, shapes, contacts, 2 * 2 * capacity);
+        contactSolver = new ContactSolver(bodies, shapes, contacts, 2 * capacity);
         jointSolver = new JointSolver(bodies, joints, capacity);
         queries = new Queries(bodies, shapes);
     }
