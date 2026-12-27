@@ -40,8 +40,16 @@ class BoundsTest {
     @Test
     void unionMayOverwriteItsInput() {
         float[] boxes = {0f, 1f, 2f, 3f, -1f, 2f, 1f, 5f};
+        assertThat(Bounds.unionPerimeter(boxes, 0, boxes, 4)).isEqualTo(14f);
         Bounds.union(boxes, 0, boxes, 4, boxes, 0);
         assertThat(boxes).containsExactly(-1f, 1f, 2f, 5f, -1f, 2f, 1f, 5f);
         assertThat(Bounds.perimeter(boxes, 0)).isEqualTo(14f);
+    }
+
+    @Test
+    void fattenGrowsAllSidesAndStretchesAlongTheDisplacement() {
+        float[] boxes = {0f, 0f, 1f, 1f, 0f, 0f, 0f, 0f};
+        Bounds.fatten(boxes, 0, 0.5f, 2f, -3f, boxes, 4);
+        assertThat(boxes).containsExactly(0f, 0f, 1f, 1f, -0.5f, -3.5f, 3.5f, 1.5f);
     }
 }

@@ -83,4 +83,21 @@ public final class Bounds {
     public static float perimeter(float[] a, int i) {
         return 2 * (a[i + MAX_X] - a[i + MIN_X] + (a[i + MAX_Y] - a[i + MIN_Y]));
     }
+
+    /** The perimeter of the smallest box around two boxes. */
+    @SuppressWarnings("checkstyle:JavadocMethod")
+    public static float unionPerimeter(float[] a, int i, float[] b, int j) {
+        float width = Math.max(a[i + MAX_X], b[j + MAX_X]) - Math.min(a[i + MIN_X], b[j + MIN_X]);
+        float height = Math.max(a[i + MAX_Y], b[j + MAX_Y]) - Math.min(a[i + MIN_Y], b[j + MIN_Y]);
+        return 2 * (width + height);
+    }
+
+    /** Writes a box grown by a margin on all sides, then stretched to also cover its own displacement by (dx, dy). */
+    @SuppressWarnings("checkstyle:JavadocMethod")
+    public static void fatten(float[] a, int i, float margin, float dx, float dy, float[] out, int k) {
+        out[k + MIN_X] = a[i + MIN_X] - margin + Math.min(dx, 0f);
+        out[k + MIN_Y] = a[i + MIN_Y] - margin + Math.min(dy, 0f);
+        out[k + MAX_X] = a[i + MAX_X] + margin + Math.max(dx, 0f);
+        out[k + MAX_Y] = a[i + MAX_Y] + margin + Math.max(dy, 0f);
+    }
 }
