@@ -26,6 +26,7 @@ final class Renderer implements DebugDraw {
     private static final Color AWAKE_FILL = new Color(0x9CC5D9);
     private static final Color ASLEEP_FILL = new Color(0xDDE6EA);
     private static final Color STATIC_FILL = new Color(0xC9C9C2);
+    private static final Color JOINT = new Color(0x2F7D5B);
     private static final Color CONTACT = new Color(0xC8402F);
 
     private final Graphics2D graphics;
@@ -97,6 +98,14 @@ final class Renderer implements DebugDraw {
         }
         path.closePath();
         draw(type, awake, path);
+    }
+
+    @Override
+    public void joint(float x1, float y1, float x2, float y2) {
+        graphics.setColor(JOINT);
+        graphics.draw(new Line2D.Double(x1, y1, x2, y2));
+        graphics.fill(new Ellipse2D.Double(x1 - 0.08, y1 - 0.08, 0.16, 0.16));
+        graphics.fill(new Ellipse2D.Double(x2 - 0.08, y2 - 0.08, 0.16, 0.16));
     }
 
     @Override

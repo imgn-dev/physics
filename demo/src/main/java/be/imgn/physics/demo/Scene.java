@@ -2,7 +2,9 @@ package be.imgn.physics.demo;
 
 import be.imgn.physics.dynamics.BodyDef;
 import be.imgn.physics.dynamics.BodyType;
+import be.imgn.physics.dynamics.DistanceJointDef;
 import be.imgn.physics.dynamics.Material;
+import be.imgn.physics.dynamics.RevoluteJointDef;
 import be.imgn.physics.dynamics.World;
 import be.imgn.physics.dynamics.WorldConfig;
 import be.imgn.physics.geometry.Capsule;
@@ -28,6 +30,7 @@ record Scene(String title, float gravity, Consumer<World> builder) {
             new Scene("Mixed shapes", EARTH, Scene::mixedShapes),
             new Scene("Stack and pyramid", EARTH, Scene::stacks),
             new Scene("Friction from 0 to 0.8", EARTH, Scene::friction),
+            new Scene("Joints", EARTH, Scene::joints),
             new Scene("Restitution from 0 to 1", EARTH, Scene::bouncing),
             new Scene("Collisions without gravity", 0f, Scene::collisions));
 
@@ -85,6 +88,41 @@ record Scene(String title, float gravity, Consumer<World> builder) {
             world.addShape(ramp, Polygon.box(4f, 0.1f), material);
             int body = world.createBody(new BodyDef().position(-2.6f, y + 1.45f).angle((float) Math.toRadians(-20)));
             world.addShape(body, Polygon.box(0.4f, 0.4f), material);
+        }
+    }
+
+    /** A bridge of planks, a chain with a heavy ball, and a row of balls on rods. */
+    private static void joints(World world) {
+        int ground = world.createBody(new BodyDef().type(BodyType.STATIC));
+        int previous = ground;
+        for (int i = 0; i < 14; i++) {
+            int plank = world.createBody(new BodyDef().position(i - 6.5f, 5f));
+            world.addShape(plank, Polygon.box(0.45f, 0.1f), PLAIN);
+            world.createJoint(new RevoluteJointDef().bodies(previous, plank).anchor(i - 7f, 5f));
+            previous = plank;
+        }
+        world.createJoint(new RevoluteJointDef().bodies(previous, ground).anchor(7f, 5f));
+        for (int i = 0; i < 8; i++) {
+            drop(world, i, 1.2f * i - 4f, 7f);
+        }
+
+        previous = ground;
+        for (int i = 0; i < 6; i++) {
+            int link = world.createBody(new BodyDef().position(-8.7f + 0.6f * i, 14f));
+            world.addShape(link, Capsule.of(-0.25f, 0f, 0.25f, 0f, 0.08f), PLAIN);
+            world.createJoint(new RevoluteJointDef().bodies(previous, link).anchor(-9f + 0.6f * i, 14f));
+            previous = link;
+        }
+        int ball = world.createBody(new BodyDef().position(-5.4f, 14f));
+        world.addShape(ball, Circle.of(0.6f), PLAIN);
+        world.createJoint(new RevoluteJointDef().bodies(previous, ball).anchor(-5.4f, 14f));
+
+        for (int i = 0; i < 5; i++) {
+            float x = 4f + 1.01f * i;
+            int bob = world.createBody(new BodyDef().position(x, 11f).velocity(i == 0 ? -5f : 0f, 0f));
+            world.addShape(bob, Circle.of(0.5f), new Material().restitution(1f).friction(0f));
+            world.createJoint(
+                    new DistanceJointDef().bodies(ground, bob).anchorA(x, 14f).anchorB(x, 11f));
         }
     }
 
