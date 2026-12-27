@@ -128,6 +128,8 @@ class WorldTest {
         world.addShape(body, Circle.of(0.25f), new Material());
         int ground = world.createBody(new BodyDef().type(BodyType.STATIC));
         world.addShape(ground, Polygon.box(5f, 1.6f), new Material());
+        world.createJoint(
+                new RevoluteJointDef().bodies(ground, body).anchor(1f, 2f).collideConnected(true));
         world.step();
         StringBuilder log = new StringBuilder();
         world.debugDraw(new DebugDraw() {
@@ -149,11 +151,17 @@ class WorldTest {
             }
 
             @Override
+            public void joint(float x1, float y1, float x2, float y2) {
+                assertThat(x1).isCloseTo(x2, within(1e-4f));
+                log.append("joint ");
+            }
+
+            @Override
             public void contact(float x, float y, float normalX, float normalY) {
                 assertThat(Math.abs(normalY)).isCloseTo(1f, within(1e-4f));
                 log.append("contact");
             }
         });
-        assertThat(log).hasToString("capsule DYNAMIC circle DYNAMIC 0.25 polygon STATIC 4 contact");
+        assertThat(log).hasToString("capsule DYNAMIC circle DYNAMIC 0.25 polygon STATIC 4 joint contact");
     }
 }

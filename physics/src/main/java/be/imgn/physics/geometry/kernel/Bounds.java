@@ -53,6 +53,32 @@ public final class Bounds {
         out[outOffset + MAX_Y] = maxY + radius;
     }
 
+    public static void set(float[] out, int i, float minX, float minY, float maxX, float maxY) {
+        out[i + MIN_X] = minX;
+        out[i + MIN_Y] = minY;
+        out[i + MAX_X] = maxX;
+        out[i + MAX_Y] = maxY;
+    }
+
+    /** Whether a box contains a point of the ray from (ox, oy) to (ox + limit * dx, oy + limit * dy). */
+    @SuppressWarnings({"checkstyle:ParameterNumber", "checkstyle:JavadocMethod"})
+    public static boolean overlapRay(float[] a, int i, float ox, float oy, float dx, float dy, float limit) {
+        float ex = ox + limit * dx;
+        float ey = oy + limit * dy;
+        boolean boundsOverlap = Math.min(ox, ex) <= a[i + MAX_X]
+                && a[i + MIN_X] <= Math.max(ox, ex)
+                && Math.min(oy, ey) <= a[i + MAX_Y]
+                && a[i + MIN_Y] <= Math.max(oy, ey);
+        if (!boundsOverlap) {
+            return false;
+        }
+        // The only other axis that can separate a segment from a box is perpendicular to the segment.
+        float halfWidth = (a[i + MAX_X] - a[i + MIN_X]) / 2;
+        float halfHeight = (a[i + MAX_Y] - a[i + MIN_Y]) / 2;
+        float distance = Vectors.cross(dx, dy, a[i + MIN_X] + halfWidth - ox, a[i + MIN_Y] + halfHeight - oy);
+        return Math.abs(distance) <= halfWidth * Math.abs(dy) + halfHeight * Math.abs(dx);
+    }
+
     /** Whether two boxes share at least one point; touching boxes overlap. */
     @SuppressWarnings("checkstyle:JavadocMethod")
     public static boolean overlap(float[] a, int i, float[] b, int j) {

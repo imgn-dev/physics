@@ -64,6 +64,9 @@ final class Bodies {
     /** The head of the list of shapes, or {@link #NO_SHAPE}. */
     int[] firstShape;
 
+    /** The head of the list of joints, or {@link Joints#NO_JOINT}. */
+    int[] firstJoint;
+
     Bodies(int capacity) {
         handles = new HandlePool("body", capacity);
         dynamic = new boolean[capacity];
@@ -90,6 +93,7 @@ final class Bodies {
         inverseMass = new float[capacity];
         inverseInertia = new float[capacity];
         firstShape = new int[capacity];
+        firstJoint = new int[capacity];
     }
 
     int create(BodyDef def) {
@@ -113,6 +117,7 @@ final class Bodies {
         localCenterX[body] = 0f;
         localCenterY[body] = 0f;
         firstShape[body] = NO_SHAPE;
+        firstJoint[body] = Joints.NO_JOINT;
         wake(body);
         setTransform(body, def.x(), def.y(), def.angle());
         return handle;
@@ -266,5 +271,6 @@ final class Bodies {
         inverseMass = Arrays.copyOf(inverseMass, capacity);
         inverseInertia = Arrays.copyOf(inverseInertia, capacity);
         firstShape = Arrays.copyOf(firstShape, capacity);
+        firstJoint = Arrays.copyOf(firstJoint, capacity);
     }
 }

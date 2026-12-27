@@ -198,13 +198,26 @@ class SimulationTest {
     void stepAllocatesNothingAfterWarmUp() {
         // Without sleeping, so that all steps do the full amount of work.
         World world = pile(200, false);
+        int[] bodies = new int[300];
+        int count = world.bodies(bodies);
+        for (int i = STATIC_BODIES; i + 1 < count; i += 10) {
+            world.createJoint(new RevoluteJointDef()
+                    .bodies(bodies[i], bodies[i + 1])
+                    .anchor(world.posX(bodies[i]) + 1f, world.posY(bodies[i])));
+        }
+        RaycastHit hit = new RaycastHit();
         ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         long thread = Thread.currentThread().threadId();
         // The first call can allocate by itself.
         threads.getThreadAllocatedBytes(thread);
         step(world, 600);
+        world.raycast(-9f, 1f, 18f, 0f, hit);
         long before = threads.getThreadAllocatedBytes(thread);
-        step(world, 300);
+        for (int i = 0; i < 300; i++) {
+            world.step();
+            world.raycast(-9f, 1f, 18f, 0.01f * i, hit);
+            world.overlapAabb(-5f, 0f, 5f, 5f, bodies);
+        }
         assertThat(threads.getThreadAllocatedBytes(thread) - before).isZero();
     }
 

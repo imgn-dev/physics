@@ -36,13 +36,15 @@ final class Contacts {
 
     private final Bodies bodies;
     private final Shapes shapes;
+    private final Joints joints;
     private final NarrowPhase narrowPhase;
     private final Manifold manifold = new Manifold();
     private final PairMap indices;
 
-    Contacts(Bodies bodies, Shapes shapes, int capacity) {
+    Contacts(Bodies bodies, Shapes shapes, Joints joints, int capacity) {
         this.bodies = bodies;
         this.shapes = shapes;
+        this.joints = joints;
         narrowPhase = new NarrowPhase(shapes.store);
         indices = new PairMap(capacity);
         shapeA = new int[capacity];
@@ -121,7 +123,7 @@ final class Contacts {
             int a = broadPhase.pairA(i);
             int b = broadPhase.pairB(i);
             boolean sameBody = shapes.body[HandlePool.slotUnchecked(a)] == shapes.body[HandlePool.slotUnchecked(b)];
-            if (!sameBody && indices.get(key(a, b)) == PairMap.ABSENT) {
+            if (!sameBody && indices.get(PairMap.key(a, b)) == PairMap.ABSENT) {
                 add(a, b);
             }
         }
@@ -132,6 +134,11 @@ final class Contacts {
         int b = HandlePool.slotUnchecked(shapeB[contact]);
         int bodyA = shapes.body[a];
         int bodyB = shapes.body[b];
+        if (joints.areSeparated(bodyA, bodyB)) {
+            // The contact remains, so that the bodies collide as soon as the joint is gone.
+            pointCount[contact] = 0;
+            return;
+        }
         narrowPhase.collide(
                 shapes.geometry[a],
                 bodies.posX[bodyA],
@@ -187,16 +194,16 @@ final class Contacts {
         shapeA[count] = a;
         shapeB[count] = b;
         pointCount[count] = 0;
-        indices.put(key(a, b), count);
+        indices.put(PairMap.key(a, b), count);
         count++;
     }
 
     private void remove(int contact) {
-        indices.remove(key(shapeA[contact], shapeB[contact]));
+        indices.remove(PairMap.key(shapeA[contact], shapeB[contact]));
         count--;
         if (contact != count) {
             move(count, contact);
-            indices.put(key(shapeA[contact], shapeB[contact]), contact);
+            indices.put(PairMap.key(shapeA[contact], shapeB[contact]), contact);
         }
     }
 
@@ -228,9 +235,5 @@ final class Contacts {
         feature = Arrays.copyOf(feature, 2 * capacity);
         normalImpulse = Arrays.copyOf(normalImpulse, 2 * capacity);
         tangentImpulse = Arrays.copyOf(tangentImpulse, 2 * capacity);
-    }
-
-    private static long key(int a, int b) {
-        return ((long) a << Integer.SIZE) | Integer.toUnsignedLong(b);
     }
 }

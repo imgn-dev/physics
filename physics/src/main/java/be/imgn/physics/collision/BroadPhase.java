@@ -125,6 +125,18 @@ public final class BroadPhase {
         movedCount = 0;
     }
 
+    /** The tree of all objects that are not static, for queries. Its user data is that of the objects. */
+    @SuppressWarnings("checkstyle:JavadocMethod")
+    public DynamicTree movingTree() {
+        return trees[0];
+    }
+
+    /** The tree of all static objects, for queries. */
+    @SuppressWarnings("checkstyle:JavadocMethod")
+    public DynamicTree staticTree() {
+        return trees[1];
+    }
+
     public int pairCount() {
         return pairCount;
     }

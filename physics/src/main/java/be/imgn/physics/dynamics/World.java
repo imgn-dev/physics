@@ -13,7 +13,7 @@ import java.util.Objects;
  *
  * <p>Bodies and shapes are referred to by int handles. A handle becomes invalid when its object is destroyed, and is
  * never reused; passing it to a method then throws an {@link IllegalArgumentException}. Handles are only meaningful for
- * the world that created them, and body and shape handles are not interchangeable. No handle is ever 0.
+ * the world that created them, and handles of bodies, shapes and joints are not interchangeable. No handle is ever 0.
  *
  * <p>The same calls in the same order give bit-identical results. A world is not safe for use by several threads.
  */
@@ -27,9 +27,12 @@ public final class World {
 
     private final Bodies bodies;
     private final Shapes shapes;
+    private final Joints joints;
     private final Contacts contacts;
     private final Islands islands;
-    private final ContactSolver solver;
+    private final ContactSolver contactSolver;
+    private final JointSolver jointSolver;
+    private final Queries queries;
 
     /**
      * Creates an empty world.
@@ -45,9 +48,12 @@ public final class World {
         int capacity = config.initialCapacity();
         bodies = new Bodies(capacity);
         shapes = new Shapes(bodies, capacity);
-        contacts = new Contacts(bodies, shapes, 2 * capacity);
-        islands = new Islands(bodies, shapes, contacts, capacity);
-        solver = new ContactSolver(bodies, shapes, contacts, 2 * 2 * capacity);
+        joints = new Joints(bodies, capacity);
+        contacts = new Contacts(bodies, shapes, joints, 2 * capacity);
+        islands = new Islands(bodies, shapes, contacts, joints, capacity);
+        contactSolver = new ContactSolver(bodies, shapes, contacts, 2 * 2 * capacity);
+        jointSolver = new JointSolver(bodies, joints, capacity);
+        queries = new Queries(bodies, shapes);
     }
 
     /** Advances the simulation by one timestep. */
@@ -56,16 +62,21 @@ public final class World {
         islands.update();
         float h = timestep / substeps;
         float inverseH = substeps / timestep;
-        solver.prepare(h);
+        jointSolver.prepare(h);
+        contactSolver.prepare(h);
         for (int i = 0; i < substeps; i++) {
             bodies.integrateVelocities(h, gravityX, gravityY);
-            solver.warmStart();
-            solver.solve(inverseH, true);
+            jointSolver.warmStart();
+            contactSolver.warmStart();
+            // Contacts go last, because bodies that overlap look worse than a joint that gives way a little.
+            jointSolver.solve(true);
+            contactSolver.solve(inverseH, true);
             bodies.integratePositions(h);
-            solver.solve(inverseH, false);
+            jointSolver.solve(false);
+            contactSolver.solve(inverseH, false);
         }
-        solver.applyRestitution();
-        solver.storeImpulses();
+        contactSolver.applyRestitution();
+        contactSolver.storeImpulses();
         bodies.finishStep();
         shapes.updateMovingBoxes(timestep);
         if (sleeping) {
@@ -87,12 +98,13 @@ public final class World {
     }
 
     /**
-     * Destroys a body and its shapes.
+     * Destroys a body, its shapes and its joints.
      *
      * @param body the handle of the body
      */
     public void destroyBody(int body) {
         int slot = bodies.handles.slot(body);
+        joints.destroyAll(slot);
         while (bodies.firstShape[slot] != Bodies.NO_SHAPE) {
             shapes.remove(bodies.firstShape[slot]);
         }
@@ -332,7 +344,92 @@ public final class World {
     }
 
     /**
-     * Draws all shapes, then all contact points.
+     * Connects two bodies with a distance joint. A joint between two static bodies does nothing.
+     *
+     * @param def the description of the joint
+     * @return the handle of the joint
+     * @throws IllegalArgumentException if the bodies are the same, or if the anchors are less than 5 millimetres apart
+     */
+    public int createJoint(DistanceJointDef def) {
+        return joints.create(def);
+    }
+
+    /**
+     * Connects two bodies with a revolute joint. A joint between two static bodies does nothing.
+     *
+     * @param def the description of the joint
+     * @return the handle of the joint
+     * @throws IllegalArgumentException if the bodies are the same
+     */
+    public int createJoint(RevoluteJointDef def) {
+        return joints.create(def);
+    }
+
+    /**
+     * Destroys a joint, which sets its bodies free.
+     *
+     * @param joint the handle of the joint
+     */
+    public void destroyJoint(int joint) {
+        joints.destroy(joints.handles.slot(joint));
+    }
+
+    /**
+     * Returns whether a handle refers to an existing joint.
+     *
+     * @param joint any value
+     * @return whether the joint exists
+     */
+    public boolean isValidJoint(int joint) {
+        return joints.handles.isValid(joint);
+    }
+
+    /**
+     * Finds the first shape that a ray enters. A shape that contains the start of the ray does not count.
+     *
+     * @param x the x coordinate of the start of the ray
+     * @param y the y coordinate of the start of the ray
+     * @param dx the x component of the vector from the start to the end of the ray
+     * @param dy the y component of the vector from the start to the end of the ray
+     * @param out receives the result, and does not change if nothing is hit
+     * @return whether the ray hits a shape
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public boolean raycast(float x, float y, float dx, float dy, RaycastHit out) {
+        Checks.finite(x, "x");
+        Checks.finite(y, "y");
+        Checks.finite(dx, "dx");
+        Checks.finite(dy, "dy");
+        Objects.requireNonNull(out, "out");
+        return queries.raycast(x, y, dx, dy, out);
+    }
+
+    /**
+     * Finds the shapes whose axis-aligned bounding box overlaps a given box, in no particular order. The shapes
+     * themselves can lie just outside it.
+     *
+     * @param minX the lowest x coordinate of the box
+     * @param minY the lowest y coordinate of the box
+     * @param maxX the highest x coordinate of the box
+     * @param maxY the highest y coordinate of the box
+     * @param outShapes receives the handles, as many as fit
+     * @return the number of shapes found, which may be more than fit
+     * @throws IllegalArgumentException if a value is not finite, or if a minimum is above its maximum
+     */
+    public int overlapAabb(float minX, float minY, float maxX, float maxY, int[] outShapes) {
+        Checks.finite(minX, "minX");
+        Checks.finite(minY, "minY");
+        Checks.finite(maxX, "maxX");
+        Checks.finite(maxY, "maxY");
+        Objects.requireNonNull(outShapes, "outShapes");
+        if (minX > maxX || minY > maxY) {
+            throw new IllegalArgumentException("The minimum of the box is above its maximum");
+        }
+        return queries.overlap(minX, minY, maxX, maxY, outShapes);
+    }
+
+    /**
+     * Draws all shapes, then all joints, then all contact points.
      *
      * @param draw receives the contents of the world
      */
@@ -341,6 +438,15 @@ public final class World {
         for (int slot = 0; slot < shapes.handles.slotEnd(); slot++) {
             if (shapes.handles.isUsed(slot)) {
                 drawShape(draw, slot);
+            }
+        }
+        for (int joint = 0; joint < joints.handles.slotEnd(); joint++) {
+            if (joints.handles.isUsed(joint)) {
+                draw.joint(
+                        joints.worldX(joint, false),
+                        joints.worldY(joint, false),
+                        joints.worldX(joint, true),
+                        joints.worldY(joint, true));
             }
         }
         for (int i = 0; i < contacts.count; i++) {

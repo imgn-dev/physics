@@ -3,8 +3,8 @@ package be.imgn.physics.dynamics;
 import java.util.Arrays;
 
 /**
- * Groups dynamic bodies that touch each other, directly or through others, into islands. Bodies fall asleep and wake up
- * together with their whole island, because one that moves can disturb all others.
+ * Groups dynamic bodies that touch or are joined to each other, directly or through others, into islands. Bodies fall
+ * asleep and wake up together with their whole island, because one that moves can disturb all others.
  *
  * <p>Uses a union-find structure that is rebuilt in every step. Static bodies do not connect islands: they cannot pass
  * on any movement.
@@ -23,6 +23,7 @@ final class Islands {
     private final Bodies bodies;
     private final Shapes shapes;
     private final Contacts contacts;
+    private final Joints joints;
 
     /** The parent of each body in the union-find forest. The root represents the island. */
     private int[] parent;
@@ -33,16 +34,19 @@ final class Islands {
     /** For each root, the shortest time that any body in the island has been motionless. */
     private float[] restTime;
 
-    Islands(Bodies bodies, Shapes shapes, Contacts contacts, int capacity) {
+    Islands(Bodies bodies, Shapes shapes, Contacts contacts, Joints joints, int capacity) {
         this.bodies = bodies;
         this.shapes = shapes;
         this.contacts = contacts;
+        this.joints = joints;
         parent = new int[capacity];
         awake = new boolean[capacity];
         restTime = new float[capacity];
     }
 
-    /** Finds the islands from the current contacts, and wakes all bodies in islands that are partly awake. */
+    /**
+     * Finds the islands from the current contacts and joints, and wakes all bodies in islands that are partly awake.
+     */
     void update() {
         int end = bodies.handles.slotEnd();
         if (end > parent.length) {
@@ -54,15 +58,8 @@ final class Islands {
         for (int i = 0; i < end; i++) {
             parent[i] = i;
         }
-        for (int i = 0; i < contacts.count; i++) {
-            if (contacts.pointCount[i] > 0) {
-                int a = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[i])];
-                int b = shapes.body[HandlePool.slotUnchecked(contacts.shapeB[i])];
-                if (bodies.dynamic[a] && bodies.dynamic[b]) {
-                    union(a, b);
-                }
-            }
-        }
+        connectContacts();
+        connectJoints();
 
         Arrays.fill(awake, 0, end, false);
         for (int i = 0; i < end; i++) {
@@ -73,6 +70,31 @@ final class Islands {
         for (int i = 0; i < end; i++) {
             if (awake[find(i)]) {
                 bodies.wakeIfAsleep(i);
+            }
+        }
+    }
+
+    private void connectContacts() {
+        for (int i = 0; i < contacts.count; i++) {
+            if (contacts.pointCount[i] > 0) {
+                int a = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[i])];
+                int b = shapes.body[HandlePool.slotUnchecked(contacts.shapeB[i])];
+                connect(a, b);
+            }
+        }
+    }
+
+    private void connectJoints() {
+        for (int i = 0; i < joints.handles.slotEnd(); i++) {
+            if (joints.handles.isUsed(i)) {
+                int a = joints.bodyA[i];
+                int b = joints.bodyB[i];
+                if (bodies.active[a] || bodies.active[b]) {
+                    // Also covers a static body that was moved.
+                    bodies.wakeIfAsleep(a);
+                    bodies.wakeIfAsleep(b);
+                }
+                connect(a, b);
             }
         }
     }
@@ -112,7 +134,11 @@ final class Islands {
         return node;
     }
 
-    private void union(int a, int b) {
+    /** Puts two bodies in the same island if both are dynamic. */
+    private void connect(int a, int b) {
+        if (!bodies.dynamic[a] || !bodies.dynamic[b]) {
+            return;
+        }
         int rootA = find(a);
         int rootB = find(b);
         if (rootA < rootB) {

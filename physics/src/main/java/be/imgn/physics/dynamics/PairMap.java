@@ -19,6 +19,11 @@ final class PairMap {
         allocate(Integer.highestOneBit(initialCapacity) << 2);
     }
 
+    /** Combines two ints, not both zero, into a key. */
+    static long key(int a, int b) {
+        return ((long) a << Integer.SIZE) | Integer.toUnsignedLong(b);
+    }
+
     int get(long key) {
         int place = find(key);
         return keys[place] == 0 ? ABSENT : values[place];

@@ -145,6 +145,36 @@ public final class DynamicTree {
         return findOverlap(skipSubtree(proxy), box, offset);
     }
 
+    /**
+     * Finds the first object whose stored box is touched by a ray. Works like {@link #firstOverlap}, except that the
+     * ray may be shortened during the loop, to skip everything beyond a hit.
+     *
+     * @param ox the x coordinate of the start of the ray
+     * @param oy the y coordinate of the start of the ray
+     * @param dx the x component of the ray
+     * @param dy the y component of the ray
+     * @param limit the fraction of the ray to consider
+     * @return the proxy, or {@link #NULL} if there is none
+     */
+    public int firstOnRay(float ox, float oy, float dx, float dy, float limit) {
+        return findOnRay(root, ox, oy, dx, dy, limit);
+    }
+
+    /**
+     * Finds the object that follows another one in a ray query. Objects are not ordered by distance.
+     *
+     * @param proxy the proxy returned by the previous call
+     * @param ox the x coordinate of the start of the ray
+     * @param oy the y coordinate of the start of the ray
+     * @param dx the x component of the ray
+     * @param dy the y component of the ray
+     * @param limit the fraction of the ray to consider
+     * @return the proxy, or {@link #NULL} if there are no more
+     */
+    public int nextOnRay(int proxy, float ox, float oy, float dx, float dy, float limit) {
+        return findOnRay(skipSubtree(proxy), ox, oy, dx, dy, limit);
+    }
+
     public int userData(int proxy) {
         return userData[proxy];
     }
@@ -180,6 +210,20 @@ public final class DynamicTree {
         int node = start;
         while (node != NULL) {
             if (!Bounds.overlap(boxes, Bounds.STRIDE * node, box, offset)) {
+                node = skipSubtree(node);
+            } else if (child1[node] == NULL) {
+                return node;
+            } else {
+                node = child1[node];
+            }
+        }
+        return NULL;
+    }
+
+    private int findOnRay(int start, float ox, float oy, float dx, float dy, float limit) {
+        int node = start;
+        while (node != NULL) {
+            if (!Bounds.overlapRay(boxes, Bounds.STRIDE * node, ox, oy, dx, dy, limit)) {
                 node = skipSubtree(node);
             } else if (child1[node] == NULL) {
                 return node;

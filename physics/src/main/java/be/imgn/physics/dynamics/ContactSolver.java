@@ -38,6 +38,7 @@ final class ContactSolver {
     private final Bodies bodies;
     private final Shapes shapes;
     private final Contacts contacts;
+    private final Softness softness = new Softness();
 
     /** The number of contact points; all arrays below have one element per point. */
     private int count;
@@ -79,12 +80,6 @@ final class ContactSolver {
 
     private float[] maxImpulse;
 
-    /** The coefficients of the spring, for the current substep size. */
-    private float biasRate;
-
-    private float massScale;
-    private float impulseScale;
-
     ContactSolver(Bodies bodies, Shapes shapes, Contacts contacts, int capacity) {
         this.bodies = bodies;
         this.shapes = shapes;
@@ -111,7 +106,7 @@ final class ContactSolver {
 
     /** Collects the contact points at the start of a step that has substeps of h seconds. */
     void prepare(float h) {
-        computeSoftness(h);
+        softness.set(Math.min(CONTACT_HERTZ, MAX_HERTZ_FRACTION / h), DAMPING_RATIO, h);
         if (2 * contacts.count > bodyA.length) {
             grow(Math.max(2 * contacts.count, 2 * bodyA.length));
         }
@@ -151,9 +146,9 @@ final class ContactSolver {
                 // Not touching yet: allow exactly the speed that closes the gap in this substep.
                 bias = separation * inverseH;
             } else if (push) {
-                bias = Math.max(biasRate * separation, -MAX_PUSH_SPEED);
-                pointMassScale = massScale;
-                pointImpulseScale = impulseScale;
+                bias = Math.max(softness.biasRate() * separation, -MAX_PUSH_SPEED);
+                pointMassScale = softness.massScale();
+                pointImpulseScale = softness.impulseScale();
             }
 
             float speed = relativeSpeed(i, a, b, normalX[i], normalY[i]);
@@ -192,21 +187,6 @@ final class ContactSolver {
                 applyImpulse(i, a, b, normalX[i], normalY[i], change);
             }
         }
-    }
-
-    /**
-     * Derives the spring coefficients from integrating a damped spring with implicit Euler, which is stable for any
-     * stiffness. Expressing them in hertz makes contacts behave the same for any mass.
-     */
-    private void computeSoftness(float h) {
-        float hertz = Math.min(CONTACT_HERTZ, MAX_HERTZ_FRACTION / h);
-        float omega = 2f * (float) Math.PI * hertz;
-        float a1 = 2f * DAMPING_RATIO + h * omega;
-        float a2 = h * omega * a1;
-        float a3 = 1f / (1f + a2);
-        biasRate = omega / a1;
-        massScale = a2 * a3;
-        impulseScale = a3;
     }
 
     private void preparePoint(int contact, int point, int a, int b) {

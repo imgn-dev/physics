@@ -15,6 +15,9 @@ final class Shapes {
     /** How many steps of movement a bounding box covers in advance. */
     private static final float PREDICTED_STEPS = 4f;
 
+    /** The narrow phase already reports contacts between shapes at this distance, so the trees must find them. */
+    private static final float CONTACT_MARGIN = NarrowPhase.SPECULATIVE_DISTANCE;
+
     final HandlePool handles;
     final ShapeStore store;
     final BroadPhase broadPhase;
@@ -78,7 +81,7 @@ final class Shapes {
         restitution[slot] = material.restitution();
         next[slot] = bodies.firstShape[owner];
         bodies.firstShape[owner] = slot;
-        computeBox(slot);
+        computeBox(slot, CONTACT_MARGIN, box);
         proxy[slot] = broadPhase.add(box, 0, !bodies.dynamic[owner], handle);
         updateMass(owner);
         bodies.wake(owner);
@@ -106,7 +109,7 @@ final class Shapes {
     /** Updates the bounding boxes of one body after it was placed elsewhere. */
     void updateBoxes(int owner) {
         for (int slot = bodies.firstShape[owner]; slot != Bodies.NO_SHAPE; slot = next[slot]) {
-            computeBox(slot);
+            computeBox(slot, CONTACT_MARGIN, box);
             broadPhase.move(proxy[slot], box, 0, 0f, 0f);
         }
     }
@@ -116,29 +119,28 @@ final class Shapes {
         float time = PREDICTED_STEPS * timestep;
         for (int slot = 0; slot < handles.slotEnd(); slot++) {
             if (handles.isUsed(slot) && bodies.isAwake(body[slot])) {
-                computeBox(slot);
+                computeBox(slot, CONTACT_MARGIN, box);
                 int owner = body[slot];
                 broadPhase.move(proxy[slot], box, 0, time * bodies.velX[owner], time * bodies.velY[owner]);
             }
         }
     }
 
-    private void computeBox(int slot) {
+    /** Computes the bounding box of a shape, grown by a margin. */
+    void computeBox(int slot, float margin, float[] out) {
         int owner = body[slot];
         int shape = geometry[slot];
-        // The narrow phase already reports contacts between shapes at this distance, so they must be found.
-        float radius = store.radius(shape) + NarrowPhase.SPECULATIVE_DISTANCE;
         Bounds.ofPoints(
                 store.vertexX(),
                 store.vertexY(),
                 store.vertexStart(shape),
                 store.vertexCount(shape),
-                radius,
+                store.radius(shape) + margin,
                 bodies.posX[owner],
                 bodies.posY[owner],
                 bodies.cos[owner],
                 bodies.sin[owner],
-                box,
+                out,
                 0);
     }
 

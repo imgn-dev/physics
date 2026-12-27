@@ -40,6 +40,16 @@ public interface DebugDraw {
     void polygon(BodyType type, boolean awake, float[] xs, float[] ys, int count);
 
     /**
+     * Draws a joint. For a revolute joint, both points are the same.
+     *
+     * @param x1 the x coordinate of the anchor on the first body
+     * @param y1 the y coordinate of the anchor on the first body
+     * @param x2 the x coordinate of the anchor on the second body
+     * @param y2 the y coordinate of the anchor on the second body
+     */
+    void joint(float x1, float y1, float x2, float y2);
+
+    /**
      * Draws a contact point of the last step.
      *
      * @param x the x coordinate of the point
