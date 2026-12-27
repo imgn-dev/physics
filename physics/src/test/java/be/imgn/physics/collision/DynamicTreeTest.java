@@ -65,6 +65,16 @@ class DynamicTreeTest {
         assertThat(tree.height(tree.root())).isLessThan(19);
     }
 
+    /** The new leaf is paired with the root, next to a subtree that is much taller. */
+    @Test
+    void insertingFarFromAClusterKeepsTheTreeBalanced() {
+        for (int i = 0; i < 64; i++) {
+            tree.insert(box(i % 8, i >> 3, 0.4f), 0, i);
+        }
+        tree.insert(box(1000f, 1000f, 0.4f), 0, 64);
+        assertValid(65);
+    }
+
     @Test
     void randomOperationsMatchBruteForce() {
         Random random = new Random(5);

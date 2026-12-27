@@ -323,19 +323,22 @@ public final class DynamicTree {
 
     /**
      * Restores the AVL property, that the heights of siblings differ by at most one, which keeps the tree shallow for
-     * any insertion order.
+     * any insertion order. Both subtrees of the node must already have it.
      *
      * @return the node that is now at the top of the subtree
      */
     private int balance(int node) {
-        int difference = height[child2[node]] - height[child1[node]];
-        if (difference > 1) {
-            return rotateUp(node, child2[node]);
+        int top = node;
+        int difference = height[child2[top]] - height[child1[top]];
+        while (Math.abs(difference) > 1) {
+            int lowered = top;
+            top = rotateUp(lowered, difference > 0 ? child2[lowered] : child1[lowered]);
+            // A new leaf can end up next to a subtree of any height. One rotation then only moves the problem down.
+            balance(lowered);
+            refit(top);
+            difference = height[child2[top]] - height[child1[top]];
         }
-        if (difference < -1) {
-            return rotateUp(node, child1[node]);
-        }
-        return node;
+        return top;
     }
 
     /** Puts a child in the place of its parent. The parent becomes its child, and adopts its shorter subtree. */
