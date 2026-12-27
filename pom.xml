@@ -24,6 +24,7 @@
 
   <modules>
     <module>physics</module>
+    <module>demo</module>
   </modules>
 
   <scm child.scm.connection.inherit.append.path="false"
