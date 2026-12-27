@@ -23,7 +23,8 @@ final class Renderer implements DebugDraw {
 
     private static final Color BACKGROUND = new Color(0xFAFAF7);
     private static final Color OUTLINE = new Color(0x2B3A42);
-    private static final Color DYNAMIC_FILL = new Color(0x9CC5D9);
+    private static final Color AWAKE_FILL = new Color(0x9CC5D9);
+    private static final Color ASLEEP_FILL = new Color(0xDDE6EA);
     private static final Color STATIC_FILL = new Color(0xC9C9C2);
     private static final Color CONTACT = new Color(0xC8402F);
 
@@ -64,14 +65,14 @@ final class Renderer implements DebugDraw {
     }
 
     @Override
-    public void circle(BodyType type, float x, float y, float radius, float angle) {
-        draw(type, new Ellipse2D.Double(x - radius, y - radius, 2 * radius, 2 * radius));
+    public void circle(BodyType type, boolean awake, float x, float y, float radius, float angle) {
+        draw(type, awake, new Ellipse2D.Double(x - radius, y - radius, 2 * radius, 2 * radius));
         // Shows the rotation.
         graphics.draw(new Line2D.Double(x, y, x + radius * Math.cos(angle), y + radius * Math.sin(angle)));
     }
 
     @Override
-    public void capsule(BodyType type, float x1, float y1, float x2, float y2, float radius) {
+    public void capsule(BodyType type, boolean awake, float x1, float y1, float x2, float y2, float radius) {
         double angle = Math.atan2(y2 - y1, x2 - x1);
         double nx = -Math.sin(angle) * radius;
         double ny = Math.cos(angle) * radius;
@@ -84,18 +85,18 @@ final class Renderer implements DebugDraw {
         path.lineTo(x2 - nx, y2 - ny);
         path.curveTo(x2 - nx + tx, y2 - ny + ty, x2 + nx + tx, y2 + ny + ty, x2 + nx, y2 + ny);
         path.closePath();
-        draw(type, path);
+        draw(type, awake, path);
     }
 
     @Override
-    public void polygon(BodyType type, float[] xs, float[] ys, int count) {
+    public void polygon(BodyType type, boolean awake, float[] xs, float[] ys, int count) {
         Path2D path = new Path2D.Double();
         path.moveTo(xs[0], ys[0]);
         for (int i = 1; i < count; i++) {
             path.lineTo(xs[i], ys[i]);
         }
         path.closePath();
-        draw(type, path);
+        draw(type, awake, path);
     }
 
     @Override
@@ -107,8 +108,12 @@ final class Renderer implements DebugDraw {
         }
     }
 
-    private void draw(BodyType type, Shape shape) {
-        graphics.setColor(type == BodyType.STATIC ? STATIC_FILL : DYNAMIC_FILL);
+    private void draw(BodyType type, boolean awake, Shape shape) {
+        if (type == BodyType.STATIC) {
+            graphics.setColor(STATIC_FILL);
+        } else {
+            graphics.setColor(awake ? AWAKE_FILL : ASLEEP_FILL);
+        }
         graphics.fill(shape);
         graphics.setColor(OUTLINE);
         graphics.draw(shape);

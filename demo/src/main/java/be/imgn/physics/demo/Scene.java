@@ -26,6 +26,8 @@ record Scene(String title, float gravity, Consumer<World> builder) {
 
     static final List<Scene> ALL = List.of(
             new Scene("Mixed shapes", EARTH, Scene::mixedShapes),
+            new Scene("Stack and pyramid", EARTH, Scene::stacks),
+            new Scene("Friction from 0 to 0.8", EARTH, Scene::friction),
             new Scene("Restitution from 0 to 1", EARTH, Scene::bouncing),
             new Scene("Collisions without gravity", 0f, Scene::collisions));
 
@@ -59,6 +61,33 @@ record Scene(String title, float gravity, Consumer<World> builder) {
         }
     }
 
+    private static void stacks(World world) {
+        for (int i = 0; i < 10; i++) {
+            int body = world.createBody(new BodyDef().position(-8f, 0.5f + i));
+            world.addShape(body, Polygon.box(0.5f, 0.5f), PLAIN);
+        }
+        int rows = 14;
+        for (int row = 0; row < rows; row++) {
+            for (int i = 0; i < rows - row; i++) {
+                int body = world.createBody(new BodyDef().position(i + 0.5f * row - 4f, 0.45f + 0.9f * row));
+                world.addShape(body, Polygon.box(0.45f, 0.45f), PLAIN);
+            }
+        }
+    }
+
+    /** Boxes on ramps of 20 degrees, which need a friction of 0.36 to stay in place. */
+    private static void friction(World world) {
+        for (int i = 0; i < 5; i++) {
+            Material material = new Material().friction(0.2f * i);
+            float y = 2f + 2.5f * i;
+            int ramp = world.createBody(
+                    new BodyDef().type(BodyType.STATIC).position(0f, y).angle((float) Math.toRadians(-20)));
+            world.addShape(ramp, Polygon.box(4f, 0.1f), material);
+            int body = world.createBody(new BodyDef().position(-2.6f, y + 1.45f).angle((float) Math.toRadians(-20)));
+            world.addShape(body, Polygon.box(0.4f, 0.4f), material);
+        }
+    }
+
     private static void bouncing(World world) {
         for (int i = 0; i <= 10; i++) {
             int body = world.createBody(new BodyDef().position(2f * i - 10f, 10f));
@@ -67,7 +96,7 @@ record Scene(String title, float gravity, Consumer<World> builder) {
     }
 
     private static void collisions(World world) {
-        Material bouncy = new Material().restitution(1f);
+        Material bouncy = new Material().restitution(1f).friction(0f);
         box(world, 0f, 15f, 12f, 0.25f);
         for (int i = 0; i < 40; i++) {
             int row = i / 8;
