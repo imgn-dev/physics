@@ -12,8 +12,11 @@ import java.util.Arrays;
 @SuppressWarnings("checkstyle:VisibilityModifier")
 final class Shapes {
 
-    /** How many steps of movement a bounding box covers in advance. */
-    private static final float PREDICTED_STEPS = 4f;
+    /**
+     * How many steps of movement a bounding box covers in advance. More steps mean fewer updates of the trees, but
+     * larger boxes and so more pairs to check. With far more than this, falling piles become slower.
+     */
+    private static final float PREDICTED_STEPS = 16f;
 
     /** The narrow phase already reports contacts between shapes at this distance, so the trees must find them. */
     private static final float CONTACT_MARGIN = NarrowPhase.SPECULATIVE_DISTANCE;
