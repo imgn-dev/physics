@@ -134,8 +134,8 @@ final class Contacts {
         int b = HandlePool.slotUnchecked(shapeB[contact]);
         int bodyA = shapes.body[a];
         int bodyB = shapes.body[b];
-        if (joints.areSeparated(bodyA, bodyB)) {
-            // The contact remains, so that the bodies collide as soon as the joint is gone.
+        if (!shapes.mayTouch(a, b) || joints.areSeparated(bodyA, bodyB)) {
+            // The contact remains, so that the bodies collide as soon as they are closer or the joint is gone.
             pointCount[contact] = 0;
             return;
         }

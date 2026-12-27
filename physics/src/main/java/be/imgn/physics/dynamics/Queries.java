@@ -98,7 +98,7 @@ final class Queries {
                 proxy = tree.nextOverlap(proxy, query, 0)) {
             int shape = tree.userData(proxy);
             // The tree stores enlarged boxes, so check the real one.
-            shapes.computeBox(HandlePool.slotUnchecked(shape), 0f, box);
+            shapes.computeBox(HandlePool.slotUnchecked(shape), 0f, box, 0);
             if (Bounds.overlap(box, 0, query, 0)) {
                 if (count < out.length) {
                     out[count] = shape;

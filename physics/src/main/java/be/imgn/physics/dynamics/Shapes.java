@@ -33,7 +33,8 @@ final class Shapes {
     float[] restitution;
 
     private final Bodies bodies;
-    private final float[] box = new float[Bounds.STRIDE];
+    /** The bounding box of each shape, grown by the contact margin. */
+    private float[] boxes;
 
     /** The next shape of the same body, or {@link Bodies#NO_SHAPE}. */
     private int[] next;
@@ -54,6 +55,7 @@ final class Shapes {
         body = new int[capacity];
         proxy = new int[capacity];
         friction = new float[capacity];
+        boxes = new float[Bounds.STRIDE * capacity];
         restitution = new float[capacity];
         next = new int[capacity];
         mass = new float[capacity];
@@ -81,8 +83,8 @@ final class Shapes {
         restitution[slot] = material.restitution();
         next[slot] = bodies.firstShape[owner];
         bodies.firstShape[owner] = slot;
-        computeBox(slot, CONTACT_MARGIN, box);
-        proxy[slot] = broadPhase.add(box, 0, !bodies.dynamic[owner], handle);
+        computeBox(slot, CONTACT_MARGIN, boxes, Bounds.STRIDE * slot);
+        proxy[slot] = broadPhase.add(boxes, Bounds.STRIDE * slot, !bodies.dynamic[owner], handle);
         updateMass(owner);
         bodies.wake(owner);
         return handle;
@@ -109,8 +111,8 @@ final class Shapes {
     /** Updates the bounding boxes of one body after it was placed elsewhere. */
     void updateBoxes(int owner) {
         for (int slot = bodies.firstShape[owner]; slot != Bodies.NO_SHAPE; slot = next[slot]) {
-            computeBox(slot, CONTACT_MARGIN, box);
-            broadPhase.move(proxy[slot], box, 0, 0f, 0f);
+            computeBox(slot, CONTACT_MARGIN, boxes, Bounds.STRIDE * slot);
+            broadPhase.move(proxy[slot], boxes, Bounds.STRIDE * slot, 0f, 0f);
         }
     }
 
@@ -119,15 +121,24 @@ final class Shapes {
         float time = PREDICTED_STEPS * timestep;
         for (int slot = 0; slot < handles.slotEnd(); slot++) {
             if (handles.isUsed(slot) && bodies.isAwake(body[slot])) {
-                computeBox(slot, CONTACT_MARGIN, box);
+                computeBox(slot, CONTACT_MARGIN, boxes, Bounds.STRIDE * slot);
                 int owner = body[slot];
-                broadPhase.move(proxy[slot], box, 0, time * bodies.velX[owner], time * bodies.velY[owner]);
+                broadPhase.move(
+                        proxy[slot], boxes, Bounds.STRIDE * slot, time * bodies.velX[owner], time * bodies.velY[owner]);
             }
         }
     }
 
+    /**
+     * Whether the bounding boxes of two shapes are close enough for contact. Unlike the enlarged boxes in the broad
+     * phase, these follow every movement, so this rules out most pairs that do not touch.
+     */
+    boolean mayTouch(int slotA, int slotB) {
+        return Bounds.overlap(boxes, Bounds.STRIDE * slotA, boxes, Bounds.STRIDE * slotB);
+    }
+
     /** Computes the bounding box of a shape, grown by a margin. */
-    void computeBox(int slot, float margin, float[] out) {
+    void computeBox(int slot, float margin, float[] out, int offset) {
         int owner = body[slot];
         int shape = geometry[slot];
         Bounds.ofPoints(
@@ -141,7 +152,7 @@ final class Shapes {
                 bodies.cos[owner],
                 bodies.sin[owner],
                 out,
-                0);
+                offset);
     }
 
     void updateMass(int owner) {
@@ -185,6 +196,7 @@ final class Shapes {
         body = Arrays.copyOf(body, capacity);
         proxy = Arrays.copyOf(proxy, capacity);
         friction = Arrays.copyOf(friction, capacity);
+        boxes = Arrays.copyOf(boxes, Bounds.STRIDE * capacity);
         restitution = Arrays.copyOf(restitution, capacity);
         next = Arrays.copyOf(next, capacity);
         mass = Arrays.copyOf(mass, capacity);
