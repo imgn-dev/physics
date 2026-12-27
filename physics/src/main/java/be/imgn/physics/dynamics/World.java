@@ -23,10 +23,12 @@ public final class World {
     private final float gravityY;
     private final float timestep;
     private final int substeps;
+    private final boolean sleeping;
 
     private final Bodies bodies;
     private final Shapes shapes;
     private final Contacts contacts;
+    private final Islands islands;
     private final ContactSolver solver;
 
     /**
@@ -39,29 +41,36 @@ public final class World {
         gravityY = config.gravityY();
         timestep = config.timestep();
         substeps = config.substeps();
+        sleeping = config.sleeping();
         int capacity = config.initialCapacity();
         bodies = new Bodies(capacity);
         shapes = new Shapes(bodies, capacity);
         contacts = new Contacts(bodies, shapes, 2 * capacity);
+        islands = new Islands(bodies, shapes, contacts, capacity);
         solver = new ContactSolver(bodies, shapes, contacts, 2 * 2 * capacity);
     }
 
     /** Advances the simulation by one timestep. */
     public void step() {
         contacts.update();
+        islands.update();
         float h = timestep / substeps;
         float inverseH = substeps / timestep;
         solver.prepare(h);
         for (int i = 0; i < substeps; i++) {
             bodies.integrateVelocities(h, gravityX, gravityY);
-            solver.startSubstep();
+            solver.warmStart();
             solver.solve(inverseH, true);
             bodies.integratePositions(h);
             solver.solve(inverseH, false);
         }
         solver.applyRestitution();
+        solver.storeImpulses();
         bodies.finishStep();
         shapes.updateMovingBoxes(timestep);
+        if (sleeping) {
+            islands.sleep(timestep);
+        }
     }
 
     /**
@@ -226,6 +235,27 @@ public final class World {
     }
 
     /**
+     * Returns whether a body takes part in the simulation. A body at rest can fall asleep, together with all bodies
+     * that it touches. It wakes up by itself when something touches it, when its support disappears, or when its state
+     * is changed.
+     *
+     * @param body the handle of the body
+     * @return whether the body is awake; always false for static bodies
+     */
+    public boolean isAwake(int body) {
+        return bodies.isAwake(bodies.handles.slot(body));
+    }
+
+    /**
+     * Wakes a body, and in the next step everything it touches. Has no effect on static bodies.
+     *
+     * @param body the handle of the body
+     */
+    public void wake(int body) {
+        bodies.wake(bodies.handles.slot(body));
+    }
+
+    /**
      * Places a body elsewhere, without regard for what is in between. Its velocity does not change.
      *
      * @param body the handle of the body
@@ -241,6 +271,7 @@ public final class World {
         Checks.finite(angle, "angle");
         bodies.setTransform(slot, x, y, angle);
         shapes.updateBoxes(slot);
+        bodies.wake(slot);
     }
 
     /**
@@ -261,6 +292,7 @@ public final class World {
             bodies.velX[slot] = vx;
             bodies.velY[slot] = vy;
             bodies.angularVelocity[slot] = angular;
+            bodies.wake(slot);
         }
     }
 
@@ -279,6 +311,7 @@ public final class World {
         int slot = bodies.handles.slot(body);
         checkForce(fx, fy, px, py);
         bodies.applyForce(slot, fx, fy, px, py);
+        bodies.wake(slot);
     }
 
     /**
@@ -295,6 +328,7 @@ public final class World {
         int slot = bodies.handles.slot(body);
         checkForce(ix, iy, px, py);
         bodies.applyImpulse(slot, ix, iy, px, py);
+        bodies.wake(slot);
     }
 
     /**
@@ -323,6 +357,7 @@ public final class World {
         int count = shapes.store.vertexCount(geometry);
         float radius = shapes.store.radius(geometry);
         BodyType type = bodies.dynamic[body] ? BodyType.DYNAMIC : BodyType.STATIC;
+        boolean awake = bodies.isAwake(body);
         float cos = bodies.cos[body];
         float sin = bodies.sin[body];
         float[] xs = new float[count];
@@ -334,9 +369,9 @@ public final class World {
             ys[i] = bodies.posY[body] + Vectors.rotateY(cos, sin, x, y);
         }
         switch (count) {
-            case 1 -> draw.circle(type, xs[0], ys[0], radius, (float) Math.atan2(sin, cos));
-            case 2 -> draw.capsule(type, xs[0], ys[0], xs[1], ys[1], radius);
-            default -> draw.polygon(type, xs, ys, count);
+            case 1 -> draw.circle(type, awake, xs[0], ys[0], radius, (float) Math.atan2(sin, cos));
+            case 2 -> draw.capsule(type, awake, xs[0], ys[0], xs[1], ys[1], radius);
+            default -> draw.polygon(type, awake, xs, ys, count);
         }
     }
 

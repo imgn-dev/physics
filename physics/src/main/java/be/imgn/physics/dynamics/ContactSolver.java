@@ -1,7 +1,6 @@
 package be.imgn.physics.dynamics;
 
 import be.imgn.physics.math.Vectors;
-import java.util.Arrays;
 
 /**
  * Keeps bodies from passing through each other, by applying impulses at one contact point after another.
@@ -10,14 +9,20 @@ import java.util.Arrays;
  * runs twice in each substep. The first pass adds velocity to push bodies apart, and the bodies move. The second pass
  * solves again without the push, which takes out the velocity that the first one added. Position correction therefore
  * leaves no visible energy behind.
+ *
+ * <p>Each substep starts from the impulses of the previous one, and each step from those of the previous step. The
+ * impulses that hold up a stack therefore build up over time, instead of having to be found again every time.
  */
 final class ContactSolver {
 
-    /** The stiffness of contacts: the frequency of the spring, in hertz. */
-    private static final float CONTACT_HERTZ = 30f;
+    /** The stiffness of contacts: the frequency of the spring, in hertz. Softer contacts make tall stacks topple. */
+    private static final float CONTACT_HERTZ = 45f;
 
-    /** The spring frequency is at most this fraction of the substep frequency; anything stiffer would be unstable. */
-    private static final float MAX_HERTZ_FRACTION = 0.25f;
+    /**
+     * The spring frequency is at most this fraction of the substep frequency. At 0.25, large pyramids never come to
+     * rest.
+     */
+    private static final float MAX_HERTZ_FRACTION = 0.1875f;
 
     /** Far above 1, so that contacts creep to their target without overshooting. */
     private static final float DAMPING_RATIO = 10f;
@@ -39,6 +44,9 @@ final class ContactSolver {
 
     private int[] bodyA;
     private int[] bodyB;
+    /** The index of the point in {@link Contacts}. */
+    private int[] source;
+
     private float[] normalX;
     private float[] normalY;
 
@@ -55,13 +63,19 @@ final class ContactSolver {
     /** The mass that the contact feels along the normal. */
     private float[] normalMass;
 
+    private float[] tangentMass;
+    private float[] friction;
+
     /** The velocity along the normal before the step, negative when approaching. */
     private float[] initialSpeed;
 
     private float[] restitution;
 
-    /** The accumulated impulse of the current substep. It is the total that must not pull, not each addition. */
+    /** The accumulated impulse along the normal. It is the total that must not pull, not each addition. */
     private float[] impulse;
+
+    /** The accumulated friction, along the normal turned by 90 degrees counter-clockwise. */
+    private float[] tangentImpulse;
 
     private float[] maxImpulse;
 
@@ -77,6 +91,7 @@ final class ContactSolver {
         this.contacts = contacts;
         bodyA = new int[capacity];
         bodyB = new int[capacity];
+        source = new int[capacity];
         normalX = new float[capacity];
         normalY = new float[capacity];
         anchorAX = new float[capacity];
@@ -85,9 +100,12 @@ final class ContactSolver {
         anchorBY = new float[capacity];
         baseSeparation = new float[capacity];
         normalMass = new float[capacity];
+        tangentMass = new float[capacity];
+        friction = new float[capacity];
         initialSpeed = new float[capacity];
         restitution = new float[capacity];
         impulse = new float[capacity];
+        tangentImpulse = new float[capacity];
         maxImpulse = new float[capacity];
     }
 
@@ -99,8 +117,12 @@ final class ContactSolver {
         }
         count = 0;
         for (int contact = 0; contact < contacts.count; contact++) {
-            for (int i = 0; i < contacts.pointCount[contact]; i++) {
-                preparePoint(contact, 2 * contact + i);
+            int a = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[contact])];
+            int b = shapes.body[HandlePool.slotUnchecked(contacts.shapeB[contact])];
+            if (bodies.isAwake(a) || bodies.isAwake(b)) {
+                for (int i = 0; i < contacts.pointCount[contact]; i++) {
+                    preparePoint(contact, 2 * contact + i, a, b);
+                }
             }
         }
     }
@@ -118,6 +140,9 @@ final class ContactSolver {
             float nx = normalX[i];
             float ny = normalY[i];
 
+            // Friction goes first, so that the normal impulse has the last word: penetration is worse than sliding.
+            solveFriction(i, a, b);
+
             float separation = currentSeparation(i, a, b);
             float bias = 0f;
             float pointMassScale = 1f;
@@ -131,15 +156,29 @@ final class ContactSolver {
                 pointImpulseScale = impulseScale;
             }
 
-            float speed = normalSpeed(i, a, b);
+            float speed = relativeSpeed(i, a, b, normalX[i], normalY[i]);
             float change = -normalMass[i] * pointMassScale * (speed + bias) - pointImpulseScale * impulse[i];
             applyImpulse(i, a, b, nx, ny, change);
         }
     }
 
-    /** Forgets the impulses of the previous substep. */
-    void startSubstep() {
-        Arrays.fill(impulse, 0, count, 0f);
+    /** Applies the accumulated impulses again, at the start of a substep. */
+    void warmStart() {
+        for (int i = 0; i < count; i++) {
+            float nx = normalX[i];
+            float ny = normalY[i];
+            float px = impulse[i] * nx - tangentImpulse[i] * ny;
+            float py = impulse[i] * ny + tangentImpulse[i] * nx;
+            applyToBodies(i, bodyA[i], bodyB[i], px, py);
+        }
+    }
+
+    /** Keeps the impulses for the next step. */
+    void storeImpulses() {
+        for (int i = 0; i < count; i++) {
+            contacts.normalImpulse[source[i]] = impulse[i];
+            contacts.tangentImpulse[source[i]] = tangentImpulse[i];
+        }
     }
 
     /** Makes points that hit something in this step bounce, after all pushing is done. */
@@ -148,7 +187,7 @@ final class ContactSolver {
             if (restitution[i] > 0f && initialSpeed[i] < -RESTITUTION_THRESHOLD && maxImpulse[i] > 0f) {
                 int a = bodyA[i];
                 int b = bodyB[i];
-                float speed = normalSpeed(i, a, b);
+                float speed = relativeSpeed(i, a, b, normalX[i], normalY[i]);
                 float change = -normalMass[i] * (speed + restitution[i] * initialSpeed[i]);
                 applyImpulse(i, a, b, normalX[i], normalY[i], change);
             }
@@ -170,11 +209,9 @@ final class ContactSolver {
         impulseScale = a3;
     }
 
-    private void preparePoint(int contact, int point) {
+    private void preparePoint(int contact, int point, int a, int b) {
         int slotA = HandlePool.slotUnchecked(contacts.shapeA[contact]);
         int slotB = HandlePool.slotUnchecked(contacts.shapeB[contact]);
-        int a = shapes.body[slotA];
-        int b = shapes.body[slotB];
         float nx = contacts.normalX[contact];
         float ny = contacts.normalY[contact];
         // Subtracting nearby positions first keeps the anchors precise far from the world's origin.
@@ -187,6 +224,7 @@ final class ContactSolver {
         count++;
         bodyA[i] = a;
         bodyB[i] = b;
+        source[i] = point;
         normalX[i] = nx;
         normalY[i] = ny;
         anchorAX[i] = ax;
@@ -195,18 +233,27 @@ final class ContactSolver {
         anchorBY[i] = by;
         baseSeparation[i] = contacts.separation[point] - Vectors.dot(bx - ax, by - ay, nx, ny);
 
-        float leverA = Vectors.cross(ax, ay, nx, ny);
-        float leverB = Vectors.cross(bx, by, nx, ny);
+        normalMass[i] = effectiveMass(i, a, b, nx, ny);
+        tangentMass[i] = effectiveMass(i, a, b, -ny, nx);
+        // The product can overflow, but its root always fits.
+        friction[i] = (float) Math.sqrt((double) shapes.friction[slotA] * shapes.friction[slotB]);
+        restitution[i] = Math.max(shapes.restitution[slotA], shapes.restitution[slotB]);
+        initialSpeed[i] = relativeSpeed(i, a, b, nx, ny);
+        impulse[i] = contacts.normalImpulse[point];
+        tangentImpulse[i] = contacts.tangentImpulse[point];
+        maxImpulse[i] = 0f;
+    }
+
+    /** The mass that a contact point feels in a direction, given by a unit vector. */
+    private float effectiveMass(int i, int a, int b, float x, float y) {
+        float leverA = Vectors.cross(anchorAX[i], anchorAY[i], x, y);
+        float leverB = Vectors.cross(anchorBX[i], anchorBY[i], x, y);
         float inverse = bodies.inverseMass[a]
                 + bodies.inverseMass[b]
                 + bodies.inverseInertia[a] * leverA * leverA
                 + bodies.inverseInertia[b] * leverB * leverB;
         // At least one body is dynamic, so this is only zero if its mass is too large for a float.
-        normalMass[i] = inverse > 0f ? 1f / inverse : 0f;
-        restitution[i] = Math.max(shapes.restitution[slotA], shapes.restitution[slotB]);
-        initialSpeed[i] = normalSpeed(i, a, b);
-        impulse[i] = 0f;
-        maxImpulse[i] = 0f;
+        return inverse > 0f ? 1f / inverse : 0f;
     }
 
     /** The separation after the movement since the start of the step. The normal is taken as constant. */
@@ -220,13 +267,13 @@ final class ContactSolver {
         return baseSeparation[i] + Vectors.dot(dx, dy, normalX[i], normalY[i]);
     }
 
-    /** The speed at which the bodies move apart at a contact point, along the normal. */
-    private float normalSpeed(int i, int a, int b) {
+    /** The speed of body B relative to body A at a contact point, in a direction given by a unit vector. */
+    private float relativeSpeed(int i, int a, int b, float x, float y) {
         float wa = bodies.angularVelocity[a];
         float wb = bodies.angularVelocity[b];
         float vx = bodies.velX[b] - wb * anchorBY[i] - (bodies.velX[a] - wa * anchorAY[i]);
         float vy = bodies.velY[b] + wb * anchorBX[i] - (bodies.velY[a] + wa * anchorAX[i]);
-        return Vectors.dot(vx, vy, normalX[i], normalY[i]);
+        return Vectors.dot(vx, vy, x, y);
     }
 
     /** Changes the impulse of a point, without letting its total pull the bodies together. */
@@ -235,8 +282,23 @@ final class ContactSolver {
         float applied = total - impulse[i];
         impulse[i] = total;
         maxImpulse[i] = Math.max(maxImpulse[i], total);
-        float px = applied * nx;
-        float py = applied * ny;
+        applyToBodies(i, a, b, applied * nx, applied * ny);
+    }
+
+    /** Stops sliding, as far as the current normal impulse allows by Coulomb's law. */
+    private void solveFriction(int i, int a, int b) {
+        float tx = -normalY[i];
+        float ty = normalX[i];
+        float change = -tangentMass[i] * relativeSpeed(i, a, b, tx, ty);
+        float limit = friction[i] * impulse[i];
+        float total = Math.max(-limit, Math.min(tangentImpulse[i] + change, limit));
+        float applied = total - tangentImpulse[i];
+        tangentImpulse[i] = total;
+        applyToBodies(i, a, b, applied * tx, applied * ty);
+    }
+
+    /** Applies an impulse to body B at a contact point, and its opposite to body A. */
+    private void applyToBodies(int i, int a, int b, float px, float py) {
         bodies.velX[a] -= bodies.inverseMass[a] * px;
         bodies.velY[a] -= bodies.inverseMass[a] * py;
         bodies.angularVelocity[a] -= bodies.inverseInertia[a] * Vectors.cross(anchorAX[i], anchorAY[i], px, py);
@@ -249,6 +311,7 @@ final class ContactSolver {
     private void grow(int capacity) {
         bodyA = new int[capacity];
         bodyB = new int[capacity];
+        source = new int[capacity];
         normalX = new float[capacity];
         normalY = new float[capacity];
         anchorAX = new float[capacity];
@@ -257,9 +320,12 @@ final class ContactSolver {
         anchorBY = new float[capacity];
         baseSeparation = new float[capacity];
         normalMass = new float[capacity];
+        tangentMass = new float[capacity];
+        friction = new float[capacity];
         initialSpeed = new float[capacity];
         restitution = new float[capacity];
         impulse = new float[capacity];
+        tangentImpulse = new float[capacity];
         maxImpulse = new float[capacity];
     }
 }

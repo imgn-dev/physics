@@ -113,14 +113,13 @@ class SimulationTest {
 
     @Test
     void droppedBoxComesToRestOnTheGround() {
-        World world = worldWithGround();
+        World world = worldWithGround(false);
         int box = world.createBody(new BodyDef().position(0f, 3f));
         world.addShape(box, Polygon.box(0.5f, 0.5f), PLAIN);
         step(world, 300);
         assertThat(world.posY(box)).isCloseTo(0.5f, within(0.01f));
         assertThat(world.velY(box)).isCloseTo(0f, within(1e-3f));
-        // Without warm starting, the corners are solved from scratch one after the other, which leaves a slight tilt.
-        assertThat(world.angle(box)).isCloseTo(0f, within(2e-3f));
+        assertThat(world.angle(box)).isCloseTo(0f, within(1e-4f));
         assertThat(world.angularVelocity(box)).isCloseTo(0f, within(1e-3f));
     }
 
@@ -182,11 +181,11 @@ class SimulationTest {
         step(world, 600);
         int[] bodies = new int[300];
         int count = world.bodies(bodies);
-        // The first bodies are the ground and the walls.
+        // The first bodies are the ground and the walls. A random shape can be up to 1.5 metres from its body's origin.
         for (int i = STATIC_BODIES; i < count; i++) {
             assertFinite(world, bodies[i]);
-            assertThat(world.posY(bodies[i])).isGreaterThan(-0.6f);
-            assertThat(Math.abs(world.posX(bodies[i]))).isLessThan(11f);
+            assertThat(world.posY(bodies[i])).isGreaterThan(-1.5f);
+            assertThat(Math.abs(world.posX(bodies[i]))).isLessThan(11.5f);
         }
     }
 
@@ -197,7 +196,8 @@ class SimulationTest {
 
     @Test
     void stepAllocatesNothingAfterWarmUp() {
-        World world = pile(200);
+        // Without sleeping, so that all steps do the full amount of work.
+        World world = pile(200, false);
         ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         long thread = Thread.currentThread().threadId();
         // The first call can allocate by itself.
@@ -233,9 +233,13 @@ class SimulationTest {
         return bits;
     }
 
-    /** Random shapes that fall between two walls. */
     private static World pile(int count) {
-        World world = worldWithGround();
+        return pile(count, true);
+    }
+
+    /** Random shapes that fall between two walls. */
+    private static World pile(int count, boolean sleeping) {
+        World world = worldWithGround(sleeping);
         for (int side = -1; side <= 1; side += 2) {
             int wall = world.createBody(new BodyDef().type(BodyType.STATIC).position(11f * side, 0f));
             world.addShape(wall, Polygon.box(1f, 200f), PLAIN);
@@ -250,7 +254,11 @@ class SimulationTest {
     }
 
     private static World worldWithGround() {
-        World world = new World(new WorldConfig());
+        return worldWithGround(true);
+    }
+
+    private static World worldWithGround(boolean sleeping) {
+        World world = new World(new WorldConfig().sleeping(sleeping));
         int ground = world.createBody(new BodyDef().type(BodyType.STATIC).position(0f, -5f));
         world.addShape(ground, Polygon.box(50f, 5f), PLAIN);
         return world;

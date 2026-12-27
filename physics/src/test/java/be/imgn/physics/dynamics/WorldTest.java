@@ -107,6 +107,7 @@ class WorldTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new BodyDef().angle(Float.NaN));
         assertThatIllegalArgumentException().isThrownBy(() -> new Material().restitution(1.1f));
         assertThatIllegalArgumentException().isThrownBy(() -> new Material().density(0f));
+        assertThatIllegalArgumentException().isThrownBy(() -> new Material().friction(-1f));
         assertThatIllegalArgumentException().isThrownBy(() -> new WorldConfig().timestep(0f));
         assertThatIllegalArgumentException().isThrownBy(() -> new WorldConfig().substeps(0));
     }
@@ -131,19 +132,19 @@ class WorldTest {
         StringBuilder log = new StringBuilder();
         world.debugDraw(new DebugDraw() {
             @Override
-            public void circle(BodyType type, float x, float y, float radius, float angle) {
+            public void circle(BodyType type, boolean awake, float x, float y, float radius, float angle) {
                 log.append("circle ").append(type).append(' ').append(radius).append(' ');
             }
 
             @Override
-            public void capsule(BodyType type, float x1, float y1, float x2, float y2, float radius) {
+            public void capsule(BodyType type, boolean awake, float x1, float y1, float x2, float y2, float radius) {
                 assertThat(x2).isCloseTo(1f, within(1e-4f));
                 assertThat(y2 - y1).isCloseTo(1f, within(1e-4f));
                 log.append("capsule ").append(type).append(' ');
             }
 
             @Override
-            public void polygon(BodyType type, float[] xs, float[] ys, int count) {
+            public void polygon(BodyType type, boolean awake, float[] xs, float[] ys, int count) {
                 log.append("polygon ").append(type).append(' ').append(count).append(' ');
             }
 

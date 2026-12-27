@@ -4,7 +4,7 @@ import be.imgn.physics.math.Checks;
 
 /**
  * The settings of a world. By default gravity is 9.81 metres per second squared downwards, and a step simulates 1/60
- * second in 4 substeps. The world copies the values, so an instance can be reused.
+ * second in 4 substeps. Sleeping is on. The world copies the values, so an instance can be reused.
  */
 public final class WorldConfig {
 
@@ -17,6 +17,7 @@ public final class WorldConfig {
     private float gravityY = DEFAULT_GRAVITY;
     private float timestep = DEFAULT_TIMESTEP;
     private int substeps = DEFAULT_SUBSTEPS;
+    private boolean sleeping = true;
     private int initialCapacity = DEFAULT_CAPACITY;
 
     /** Creates a configuration with the default values. */
@@ -75,6 +76,22 @@ public final class WorldConfig {
 
     int substeps() {
         return substeps;
+    }
+
+    /**
+     * Sets whether bodies can fall asleep. A group of touching bodies that has been almost motionless for half a second
+     * then stops completely and costs hardly any time, until something disturbs it.
+     *
+     * @param enabled whether bodies can fall asleep
+     * @return this configuration
+     */
+    public WorldConfig sleeping(boolean enabled) {
+        sleeping = enabled;
+        return this;
+    }
+
+    boolean sleeping() {
+        return sleeping;
     }
 
     /**

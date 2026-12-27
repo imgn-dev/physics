@@ -14,6 +14,16 @@ final class Bodies {
     final HandlePool handles;
 
     boolean[] dynamic;
+
+    /**
+     * Whether contacts of the body need attention in the next step. For a dynamic body, this means that it is awake.
+     * For a static one, that it was created, moved or changed since the last step.
+     */
+    boolean[] active;
+
+    /** How long the body has been almost motionless, in seconds. */
+    float[] restTime;
+
     /** The position of the origin. Follows from the centre of mass and rotation, which are the actual state. */
     float[] posX;
 
@@ -57,6 +67,8 @@ final class Bodies {
     Bodies(int capacity) {
         handles = new HandlePool("body", capacity);
         dynamic = new boolean[capacity];
+        active = new boolean[capacity];
+        restTime = new float[capacity];
         posX = new float[capacity];
         posY = new float[capacity];
         cos = new float[capacity];
@@ -101,8 +113,36 @@ final class Bodies {
         localCenterX[body] = 0f;
         localCenterY[body] = 0f;
         firstShape[body] = NO_SHAPE;
+        wake(body);
         setTransform(body, def.x(), def.y(), def.angle());
         return handle;
+    }
+
+    boolean isAwake(int body) {
+        return active[body] && dynamic[body] && handles.isUsed(body);
+    }
+
+    boolean isAsleep(int body) {
+        return !active[body] && dynamic[body] && handles.isUsed(body);
+    }
+
+    void wake(int body) {
+        active[body] = true;
+        restTime[body] = 0f;
+    }
+
+    /** Unlike {@link #wake}, leaves static bodies and the rest time of bodies that are awake alone. */
+    void wakeIfAsleep(int body) {
+        if (isAsleep(body)) {
+            wake(body);
+        }
+    }
+
+    void sleep(int body) {
+        active[body] = false;
+        velX[body] = 0f;
+        velY[body] = 0f;
+        angularVelocity[body] = 0f;
     }
 
     void setTransform(int body, float x, float y, float angle) {
@@ -141,7 +181,7 @@ final class Bodies {
     /** The first half of semi-implicit Euler: accelerates bodies. */
     void integrateVelocities(float h, float gravityX, float gravityY) {
         for (int i = 0; i < handles.slotEnd(); i++) {
-            if (handles.isUsed(i) && dynamic[i]) {
+            if (isAwake(i)) {
                 velX[i] += h * (gravityX + inverseMass[i] * forceX[i]);
                 velY[i] += h * (gravityY + inverseMass[i] * forceY[i]);
                 angularVelocity[i] += h * inverseInertia[i] * torque[i];
@@ -152,7 +192,7 @@ final class Bodies {
     /** The second half of semi-implicit Euler: moves bodies with their new velocity. */
     void integratePositions(float h) {
         for (int i = 0; i < handles.slotEnd(); i++) {
-            if (handles.isUsed(i) && dynamic[i]) {
+            if (isAwake(i)) {
                 deltaX[i] += h * velX[i];
                 deltaY[i] += h * velY[i];
 
@@ -173,7 +213,7 @@ final class Bodies {
     /** Adds the movement during the step to the positions, and clears the forces. */
     void finishStep() {
         for (int i = 0; i < handles.slotEnd(); i++) {
-            if (handles.isUsed(i) && dynamic[i]) {
+            if (isAwake(i)) {
                 float newCos = Vectors.rotateX(deltaCos[i], deltaSin[i], cos[i], sin[i]);
                 float newSin = Vectors.rotateY(deltaCos[i], deltaSin[i], cos[i], sin[i]);
                 float length = Vectors.length(newCos, newSin);
@@ -190,6 +230,8 @@ final class Bodies {
                 forceX[i] = 0f;
                 forceY[i] = 0f;
                 torque[i] = 0f;
+            } else {
+                active[i] = false;
             }
         }
     }
@@ -201,6 +243,8 @@ final class Bodies {
 
     private void grow(int capacity) {
         dynamic = Arrays.copyOf(dynamic, capacity);
+        active = Arrays.copyOf(active, capacity);
+        restTime = Arrays.copyOf(restTime, capacity);
         posX = Arrays.copyOf(posX, capacity);
         posY = Arrays.copyOf(posY, capacity);
         cos = Arrays.copyOf(cos, capacity);

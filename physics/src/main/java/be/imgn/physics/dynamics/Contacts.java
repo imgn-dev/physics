@@ -26,6 +26,13 @@ final class Contacts {
 
     float[] pointY;
     float[] separation;
+    /** Identifies each point, to recognise it in the next step. */
+    int[] feature;
+
+    /** The impulses that the solver ended with, from which it starts the next step. */
+    float[] normalImpulse;
+
+    float[] tangentImpulse;
 
     private final Bodies bodies;
     private final Shapes shapes;
@@ -46,14 +53,30 @@ final class Contacts {
         pointX = new float[2 * capacity];
         pointY = new float[2 * capacity];
         separation = new float[2 * capacity];
+        feature = new int[2 * capacity];
+        normalImpulse = new float[2 * capacity];
+        tangentImpulse = new float[2 * capacity];
     }
 
-    /** Brings the pairs and their points up to date with the positions of the bodies. */
+    /**
+     * Brings the pairs and their points up to date with the positions of the bodies. Contacts between bodies that are
+     * asleep or static stay as they are, because nothing about them has changed.
+     */
     void update() {
         removeSeparated();
         addNew();
         for (int i = 0; i < count; i++) {
-            collide(i);
+            int a = shapes.body[HandlePool.slotUnchecked(shapeA[i])];
+            int b = shapes.body[HandlePool.slotUnchecked(shapeB[i])];
+            if (bodies.active[a] || bodies.active[b]) {
+                boolean touched = pointCount[i] > 0;
+                collide(i);
+                if (touched || pointCount[i] > 0) {
+                    // One body can have been placed onto the other, or have been taken away from under it.
+                    bodies.wakeIfAsleep(a);
+                    bodies.wakeIfAsleep(b);
+                }
+            }
         }
     }
 
@@ -63,6 +86,7 @@ final class Contacts {
             if (isCurrent(i)) {
                 i++;
             } else {
+                wakeTouching(i);
                 // The last contact takes its place, and is looked at next.
                 remove(i);
             }
@@ -76,6 +100,18 @@ final class Contacts {
                 && shapes.handles.isValid(b)
                 && shapes.broadPhase.overlap(
                         shapes.proxy[HandlePool.slotUnchecked(a)], shapes.proxy[HandlePool.slotUnchecked(b)]);
+    }
+
+    /** Wakes the bodies of a contact that disappears, because one may have supported the other. */
+    private void wakeTouching(int contact) {
+        if (pointCount[contact] > 0) {
+            if (shapes.handles.isValid(shapeA[contact])) {
+                bodies.wakeIfAsleep(shapes.body[HandlePool.slotUnchecked(shapeA[contact])]);
+            }
+            if (shapes.handles.isValid(shapeB[contact])) {
+                bodies.wakeIfAsleep(shapes.body[HandlePool.slotUnchecked(shapeB[contact])]);
+            }
+        }
     }
 
     private void addNew() {
@@ -108,6 +144,7 @@ final class Contacts {
                 bodies.cos[bodyB],
                 bodies.sin[bodyB],
                 manifold);
+        matchImpulses(contact);
         pointCount[contact] = manifold.pointCount();
         normalX[contact] = manifold.normalX();
         normalY[contact] = manifold.normalY();
@@ -115,6 +152,31 @@ final class Contacts {
             pointX[2 * contact + i] = manifold.pointX(i);
             pointY[2 * contact + i] = manifold.pointY(i);
             separation[2 * contact + i] = manifold.separation(i);
+            feature[2 * contact + i] = manifold.feature(i);
+        }
+    }
+
+    /** Gives each new point the impulses of the old point with the same feature, or zero if there is none. */
+    private void matchImpulses(int contact) {
+        int first = 2 * contact;
+        int oldCount = pointCount[contact];
+        float normal0 = normalImpulse[first];
+        float normal1 = normalImpulse[first + 1];
+        float tangent0 = tangentImpulse[first];
+        float tangent1 = tangentImpulse[first + 1];
+        for (int i = 0; i < manifold.pointCount(); i++) {
+            int id = manifold.feature(i);
+            float normal = 0f;
+            float tangent = 0f;
+            if (oldCount > 0 && feature[first] == id) {
+                normal = normal0;
+                tangent = tangent0;
+            } else if (oldCount > 1 && feature[first + 1] == id) {
+                normal = normal1;
+                tangent = tangent1;
+            }
+            normalImpulse[first + i] = normal;
+            tangentImpulse[first + i] = tangent;
         }
     }
 
@@ -129,14 +191,28 @@ final class Contacts {
         count++;
     }
 
-    /** Moves only the identity of the last contact, because all points are computed again right after. */
     private void remove(int contact) {
         indices.remove(key(shapeA[contact], shapeB[contact]));
         count--;
         if (contact != count) {
-            shapeA[contact] = shapeA[count];
-            shapeB[contact] = shapeB[count];
+            move(count, contact);
             indices.put(key(shapeA[contact], shapeB[contact]), contact);
+        }
+    }
+
+    private void move(int from, int to) {
+        shapeA[to] = shapeA[from];
+        shapeB[to] = shapeB[from];
+        pointCount[to] = pointCount[from];
+        normalX[to] = normalX[from];
+        normalY[to] = normalY[from];
+        for (int i = 0; i < 2; i++) {
+            pointX[2 * to + i] = pointX[2 * from + i];
+            pointY[2 * to + i] = pointY[2 * from + i];
+            separation[2 * to + i] = separation[2 * from + i];
+            feature[2 * to + i] = feature[2 * from + i];
+            normalImpulse[2 * to + i] = normalImpulse[2 * from + i];
+            tangentImpulse[2 * to + i] = tangentImpulse[2 * from + i];
         }
     }
 
@@ -149,6 +225,9 @@ final class Contacts {
         pointX = Arrays.copyOf(pointX, 2 * capacity);
         pointY = Arrays.copyOf(pointY, 2 * capacity);
         separation = Arrays.copyOf(separation, 2 * capacity);
+        feature = Arrays.copyOf(feature, 2 * capacity);
+        normalImpulse = Arrays.copyOf(normalImpulse, 2 * capacity);
+        tangentImpulse = Arrays.copyOf(tangentImpulse, 2 * capacity);
     }
 
     private static long key(int a, int b) {

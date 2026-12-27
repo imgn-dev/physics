@@ -26,6 +26,7 @@ final class Shapes {
     int[] body;
 
     int[] proxy;
+    float[] friction;
     float[] restitution;
 
     private final Bodies bodies;
@@ -49,6 +50,7 @@ final class Shapes {
         geometry = new int[capacity];
         body = new int[capacity];
         proxy = new int[capacity];
+        friction = new float[capacity];
         restitution = new float[capacity];
         next = new int[capacity];
         mass = new float[capacity];
@@ -72,12 +74,14 @@ final class Shapes {
         inertia[slot] = properties.inertia();
         geometry[slot] = store.add(shape);
         body[slot] = owner;
+        friction[slot] = material.friction();
         restitution[slot] = material.restitution();
         next[slot] = bodies.firstShape[owner];
         bodies.firstShape[owner] = slot;
         computeBox(slot);
         proxy[slot] = broadPhase.add(box, 0, !bodies.dynamic[owner], handle);
         updateMass(owner);
+        bodies.wake(owner);
         return handle;
     }
 
@@ -96,6 +100,7 @@ final class Shapes {
         store.remove(geometry[slot]);
         handles.release(handles.handle(slot));
         updateMass(owner);
+        bodies.wake(owner);
     }
 
     /** Updates the bounding boxes of one body after it was placed elsewhere. */
@@ -110,7 +115,7 @@ final class Shapes {
     void updateMovingBoxes(float timestep) {
         float time = PREDICTED_STEPS * timestep;
         for (int slot = 0; slot < handles.slotEnd(); slot++) {
-            if (handles.isUsed(slot) && bodies.dynamic[body[slot]]) {
+            if (handles.isUsed(slot) && bodies.isAwake(body[slot])) {
                 computeBox(slot);
                 int owner = body[slot];
                 broadPhase.move(proxy[slot], box, 0, time * bodies.velX[owner], time * bodies.velY[owner]);
@@ -177,6 +182,7 @@ final class Shapes {
         geometry = Arrays.copyOf(geometry, capacity);
         body = Arrays.copyOf(body, capacity);
         proxy = Arrays.copyOf(proxy, capacity);
+        friction = Arrays.copyOf(friction, capacity);
         restitution = Arrays.copyOf(restitution, capacity);
         next = Arrays.copyOf(next, capacity);
         mass = Arrays.copyOf(mass, capacity);

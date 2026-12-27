@@ -3,12 +3,15 @@ package be.imgn.physics.dynamics;
 import be.imgn.physics.math.Checks;
 
 /**
- * The physical properties of a shape. By default it has a density of 1 kilogram per square metre and does not bounce.
- * The world copies the values, so an instance can be reused.
+ * The physical properties of a shape. By default it has a density of 1 kilogram per square metre, a friction of 0.6,
+ * and does not bounce. The world copies the values, so an instance can be reused.
  */
 public final class Material {
 
+    private static final float DEFAULT_FRICTION = 0.6f;
+
     private float density = 1f;
+    private float friction = DEFAULT_FRICTION;
     private float restitution;
 
     /** Creates a material with the default values. */
@@ -28,6 +31,26 @@ public final class Material {
 
     float density() {
         return density;
+    }
+
+    /**
+     * Sets the coefficient of Coulomb friction. Two shapes that touch use the geometric mean of their values, so a
+     * shape without friction slides over everything.
+     *
+     * @param value the coefficient, 0 or more
+     * @return this material
+     * @throws IllegalArgumentException if the value is negative or not finite
+     */
+    public Material friction(float value) {
+        if (!(value >= 0f) || !Float.isFinite(value)) {
+            throw new IllegalArgumentException("friction must be finite and not negative: " + value);
+        }
+        friction = value;
+        return this;
+    }
+
+    float friction() {
+        return friction;
     }
 
     /**
