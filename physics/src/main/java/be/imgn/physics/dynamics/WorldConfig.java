@@ -1,0 +1,102 @@
+package be.imgn.physics.dynamics;
+
+import be.imgn.physics.math.Checks;
+
+/**
+ * The settings of a world. By default gravity is 9.81 metres per second squared downwards, and a step simulates 1/60
+ * second in 4 substeps. The world copies the values, so an instance can be reused.
+ */
+public final class WorldConfig {
+
+    private static final float DEFAULT_GRAVITY = -9.81f;
+    private static final float DEFAULT_TIMESTEP = 1f / 60f;
+    private static final int DEFAULT_SUBSTEPS = 4;
+    private static final int DEFAULT_CAPACITY = 256;
+
+    private float gravityX;
+    private float gravityY = DEFAULT_GRAVITY;
+    private float timestep = DEFAULT_TIMESTEP;
+    private int substeps = DEFAULT_SUBSTEPS;
+    private int initialCapacity = DEFAULT_CAPACITY;
+
+    /** Creates a configuration with the default values. */
+    public WorldConfig() {}
+
+    /**
+     * Sets the acceleration that applies to all dynamic bodies.
+     *
+     * @param x the x component, in metres per second squared
+     * @param y the y component, in metres per second squared
+     * @return this configuration
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public WorldConfig gravity(float x, float y) {
+        gravityX = Checks.finite(x, "gravity x");
+        gravityY = Checks.finite(y, "gravity y");
+        return this;
+    }
+
+    float gravityX() {
+        return gravityX;
+    }
+
+    float gravityY() {
+        return gravityY;
+    }
+
+    /**
+     * Sets the time that one step simulates.
+     *
+     * @param seconds the time in seconds, positive
+     * @return this configuration
+     * @throws IllegalArgumentException if the value is not positive and finite
+     */
+    public WorldConfig timestep(float seconds) {
+        timestep = Checks.positive(seconds, "timestep");
+        return this;
+    }
+
+    float timestep() {
+        return timestep;
+    }
+
+    /**
+     * Sets the number of parts that a step is divided into. More substeps make stacks and fast collisions more
+     * accurate, at a proportional cost. Collisions are detected once per step.
+     *
+     * @param count the number of substeps, at least 1
+     * @return this configuration
+     * @throws IllegalArgumentException if the value is less than 1
+     */
+    public WorldConfig substeps(int count) {
+        substeps = atLeastOne(count, "substeps");
+        return this;
+    }
+
+    int substeps() {
+        return substeps;
+    }
+
+    /**
+     * Sets the number of bodies to reserve space for. The world grows beyond it when needed.
+     *
+     * @param bodies the number of bodies, at least 1
+     * @return this configuration
+     * @throws IllegalArgumentException if the value is less than 1
+     */
+    public WorldConfig initialCapacity(int bodies) {
+        initialCapacity = atLeastOne(bodies, "initial capacity");
+        return this;
+    }
+
+    int initialCapacity() {
+        return initialCapacity;
+    }
+
+    private static int atLeastOne(int value, String name) {
+        if (value < 1) {
+            throw new IllegalArgumentException(name + " must be at least 1: " + value);
+        }
+        return value;
+    }
+}

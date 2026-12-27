@@ -1,0 +1,361 @@
+package be.imgn.physics.dynamics;
+
+import be.imgn.physics.geometry.Shape;
+import be.imgn.physics.math.Checks;
+import be.imgn.physics.math.Vectors;
+import java.util.Objects;
+
+/**
+ * A simulated world of rigid bodies.
+ *
+ * <p>Units are metres, kilograms, seconds and radians. The y axis points up, and positive angles are counter-clockwise.
+ * The engine is tuned for moving objects of about 10 centimetres to 10 metres.
+ *
+ * <p>Bodies and shapes are referred to by int handles. A handle becomes invalid when its object is destroyed, and is
+ * never reused; passing it to a method then throws an {@link IllegalArgumentException}. Handles are only meaningful for
+ * the world that created them, and body and shape handles are not interchangeable. No handle is ever 0.
+ *
+ * <p>The same calls in the same order give bit-identical results. A world is not safe for use by several threads.
+ */
+public final class World {
+
+    private final float gravityX;
+    private final float gravityY;
+    private final float timestep;
+    private final int substeps;
+
+    private final Bodies bodies;
+    private final Shapes shapes;
+    private final Contacts contacts;
+    private final ContactSolver solver;
+
+    /**
+     * Creates an empty world.
+     *
+     * @param config the settings
+     */
+    public World(WorldConfig config) {
+        gravityX = config.gravityX();
+        gravityY = config.gravityY();
+        timestep = config.timestep();
+        substeps = config.substeps();
+        int capacity = config.initialCapacity();
+        bodies = new Bodies(capacity);
+        shapes = new Shapes(bodies, capacity);
+        contacts = new Contacts(bodies, shapes, 2 * capacity);
+        solver = new ContactSolver(bodies, shapes, contacts, 2 * 2 * capacity);
+    }
+
+    /** Advances the simulation by one timestep. */
+    public void step() {
+        contacts.update();
+        float h = timestep / substeps;
+        float inverseH = substeps / timestep;
+        solver.prepare(h);
+        for (int i = 0; i < substeps; i++) {
+            bodies.integrateVelocities(h, gravityX, gravityY);
+            solver.startSubstep();
+            solver.solve(inverseH, true);
+            bodies.integratePositions(h);
+            solver.solve(inverseH, false);
+        }
+        solver.applyRestitution();
+        bodies.finishStep();
+        shapes.updateMovingBoxes(timestep);
+    }
+
+    /**
+     * Creates a body without shapes. Until it gets one, a dynamic body has a mass of 1 kilogram and collides with
+     * nothing.
+     *
+     * @param def the description of the body
+     * @return the handle of the body
+     */
+    public int createBody(BodyDef def) {
+        int handle = bodies.create(def);
+        shapes.updateMass(HandlePool.slotUnchecked(handle));
+        return handle;
+    }
+
+    /**
+     * Destroys a body and its shapes.
+     *
+     * @param body the handle of the body
+     */
+    public void destroyBody(int body) {
+        int slot = bodies.handles.slot(body);
+        while (bodies.firstShape[slot] != Bodies.NO_SHAPE) {
+            shapes.remove(bodies.firstShape[slot]);
+        }
+        bodies.handles.release(body);
+    }
+
+    /**
+     * Returns whether a handle refers to an existing body.
+     *
+     * @param body any value
+     * @return whether the body exists
+     */
+    public boolean isValidBody(int body) {
+        return bodies.handles.isValid(body);
+    }
+
+    /**
+     * Lists the bodies in the world, in no particular order.
+     *
+     * @param out receives the handles, as many as fit
+     * @return the number of bodies, which may be more than fit
+     */
+    public int bodies(int[] out) {
+        int count = 0;
+        for (int slot = 0; slot < bodies.handles.slotEnd(); slot++) {
+            if (bodies.handles.isUsed(slot)) {
+                if (count < out.length) {
+                    out[count] = bodies.handles.handle(slot);
+                }
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Attaches a shape to a body, and updates the mass of the body. Shapes of the same body do not collide with each
+     * other.
+     *
+     * @param body the handle of the body
+     * @param shape the shape, in the local coordinates of the body
+     * @param material the physical properties of the shape
+     * @return the handle of the shape
+     * @throws IllegalArgumentException if the body is dynamic and the mass of the shape does not fit in a float
+     */
+    public int addShape(int body, Shape shape, Material material) {
+        Objects.requireNonNull(shape, "shape");
+        Objects.requireNonNull(material, "material");
+        return shapes.add(bodies.handles.slot(body), shape, material);
+    }
+
+    /**
+     * Removes a shape from its body, and updates the mass of the body.
+     *
+     * @param shape the handle of the shape
+     */
+    public void removeShape(int shape) {
+        shapes.remove(shapes.handles.slot(shape));
+    }
+
+    /**
+     * Returns whether a handle refers to an existing shape.
+     *
+     * @param shape any value
+     * @return whether the shape exists
+     */
+    public boolean isValidShape(int shape) {
+        return shapes.handles.isValid(shape);
+    }
+
+    /**
+     * Returns the body that a shape is attached to.
+     *
+     * @param shape the handle of the shape
+     * @return the handle of the body
+     */
+    public int shapeBody(int shape) {
+        return bodies.handles.handle(shapes.body[shapes.handles.slot(shape)]);
+    }
+
+    /**
+     * Returns the x coordinate of a body's origin.
+     *
+     * @param body the handle of the body
+     * @return the x coordinate
+     */
+    public float posX(int body) {
+        return bodies.posX[bodies.handles.slot(body)];
+    }
+
+    /**
+     * Returns the y coordinate of a body's origin.
+     *
+     * @param body the handle of the body
+     * @return the y coordinate
+     */
+    public float posY(int body) {
+        return bodies.posY[bodies.handles.slot(body)];
+    }
+
+    /**
+     * Returns the rotation of a body.
+     *
+     * @param body the handle of the body
+     * @return the angle in radians, from -pi to pi
+     */
+    public float angle(int body) {
+        int slot = bodies.handles.slot(body);
+        return (float) Math.atan2(bodies.sin[slot], bodies.cos[slot]);
+    }
+
+    /**
+     * Returns the x component of the velocity of a body's centre of mass.
+     *
+     * @param body the handle of the body
+     * @return the velocity in metres per second
+     */
+    public float velX(int body) {
+        return bodies.velX[bodies.handles.slot(body)];
+    }
+
+    /**
+     * Returns the y component of the velocity of a body's centre of mass.
+     *
+     * @param body the handle of the body
+     * @return the velocity in metres per second
+     */
+    public float velY(int body) {
+        return bodies.velY[bodies.handles.slot(body)];
+    }
+
+    /**
+     * Returns the angular velocity of a body.
+     *
+     * @param body the handle of the body
+     * @return the angular velocity in radians per second
+     */
+    public float angularVelocity(int body) {
+        return bodies.angularVelocity[bodies.handles.slot(body)];
+    }
+
+    /**
+     * Places a body elsewhere, without regard for what is in between. Its velocity does not change.
+     *
+     * @param body the handle of the body
+     * @param x the x coordinate of the origin
+     * @param y the y coordinate of the origin
+     * @param angle the angle in radians
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public void setTransform(int body, float x, float y, float angle) {
+        int slot = bodies.handles.slot(body);
+        Checks.finite(x, "x");
+        Checks.finite(y, "y");
+        Checks.finite(angle, "angle");
+        bodies.setTransform(slot, x, y, angle);
+        shapes.updateBoxes(slot);
+    }
+
+    /**
+     * Sets the velocity of a body. Has no effect on static bodies.
+     *
+     * @param body the handle of the body
+     * @param vx the x component of the velocity of the centre of mass, in metres per second
+     * @param vy the y component of the velocity of the centre of mass, in metres per second
+     * @param angular the angular velocity in radians per second
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public void setVelocity(int body, float vx, float vy, float angular) {
+        int slot = bodies.handles.slot(body);
+        Checks.finite(vx, "vx");
+        Checks.finite(vy, "vy");
+        Checks.finite(angular, "angular");
+        if (bodies.dynamic[slot]) {
+            bodies.velX[slot] = vx;
+            bodies.velY[slot] = vy;
+            bodies.angularVelocity[slot] = angular;
+        }
+    }
+
+    /**
+     * Applies a force during the whole next step. Forces applied before the same step add up. Has no effect on static
+     * bodies.
+     *
+     * @param body the handle of the body
+     * @param fx the x component of the force, in newtons
+     * @param fy the y component of the force, in newtons
+     * @param px the x coordinate of the point of application, in world coordinates
+     * @param py the y coordinate of the point of application, in world coordinates
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public void applyForce(int body, float fx, float fy, float px, float py) {
+        int slot = bodies.handles.slot(body);
+        checkForce(fx, fy, px, py);
+        bodies.applyForce(slot, fx, fy, px, py);
+    }
+
+    /**
+     * Applies an impulse, which changes the velocity of a body immediately. Has no effect on static bodies.
+     *
+     * @param body the handle of the body
+     * @param ix the x component of the impulse, in newton seconds
+     * @param iy the y component of the impulse, in newton seconds
+     * @param px the x coordinate of the point of application, in world coordinates
+     * @param py the y coordinate of the point of application, in world coordinates
+     * @throws IllegalArgumentException if a value is not finite
+     */
+    public void applyImpulse(int body, float ix, float iy, float px, float py) {
+        int slot = bodies.handles.slot(body);
+        checkForce(ix, iy, px, py);
+        bodies.applyImpulse(slot, ix, iy, px, py);
+    }
+
+    /**
+     * Draws all shapes, then all contact points.
+     *
+     * @param draw receives the contents of the world
+     */
+    public void debugDraw(DebugDraw draw) {
+        Objects.requireNonNull(draw, "draw");
+        for (int slot = 0; slot < shapes.handles.slotEnd(); slot++) {
+            if (shapes.handles.isUsed(slot)) {
+                drawShape(draw, slot);
+            }
+        }
+        for (int i = 0; i < contacts.count; i++) {
+            if (shapes.handles.isValid(contacts.shapeA[i]) && shapes.handles.isValid(contacts.shapeB[i])) {
+                drawContact(draw, i);
+            }
+        }
+    }
+
+    private void drawShape(DebugDraw draw, int slot) {
+        int body = shapes.body[slot];
+        int geometry = shapes.geometry[slot];
+        int start = shapes.store.vertexStart(geometry);
+        int count = shapes.store.vertexCount(geometry);
+        float radius = shapes.store.radius(geometry);
+        BodyType type = bodies.dynamic[body] ? BodyType.DYNAMIC : BodyType.STATIC;
+        float cos = bodies.cos[body];
+        float sin = bodies.sin[body];
+        float[] xs = new float[count];
+        float[] ys = new float[count];
+        for (int i = 0; i < count; i++) {
+            float x = shapes.store.vertexX()[start + i];
+            float y = shapes.store.vertexY()[start + i];
+            xs[i] = bodies.posX[body] + Vectors.rotateX(cos, sin, x, y);
+            ys[i] = bodies.posY[body] + Vectors.rotateY(cos, sin, x, y);
+        }
+        switch (count) {
+            case 1 -> draw.circle(type, xs[0], ys[0], radius, (float) Math.atan2(sin, cos));
+            case 2 -> draw.capsule(type, xs[0], ys[0], xs[1], ys[1], radius);
+            default -> draw.polygon(type, xs, ys, count);
+        }
+    }
+
+    private void drawContact(DebugDraw draw, int contact) {
+        // Points are relative to where body A was before the step, so they shift slightly along with it.
+        int body = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[contact])];
+        for (int i = 2 * contact; i < 2 * contact + contacts.pointCount[contact]; i++) {
+            draw.contact(
+                    bodies.posX[body] + contacts.pointX[i],
+                    bodies.posY[body] + contacts.pointY[i],
+                    contacts.normalX[contact],
+                    contacts.normalY[contact]);
+        }
+    }
+
+    private static void checkForce(float x, float y, float px, float py) {
+        Checks.finite(x, "x component");
+        Checks.finite(y, "y component");
+        Checks.finite(px, "px");
+        Checks.finite(py, "py");
+    }
+}
