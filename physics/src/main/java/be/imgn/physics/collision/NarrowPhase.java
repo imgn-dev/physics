@@ -12,7 +12,7 @@ import be.imgn.physics.math.Vectors;
  *
  * <p>An instance holds scratch memory, so each thread needs its own.
  */
-public final class NarrowPhase {
+public final class NarrowPhase extends PaddedScratch {
 
     /**
      * Shapes this close, in metres, already get contact points, with a positive separation. The solver uses them to
@@ -31,7 +31,7 @@ public final class NarrowPhase {
 
     private static final int FEATURE_BITS = 16;
 
-    private static final int INITIAL_VERTICES = 8;
+    private static final int INITIAL_VERTICES = MIN_ARRAY;
 
     private final ShapeStore shapes;
 

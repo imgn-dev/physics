@@ -12,11 +12,25 @@ import java.util.Arrays;
 @SuppressWarnings("checkstyle:VisibilityModifier")
 final class Contacts {
 
+    private static final int COLLIDE_BLOCK = 64;
+    private static final int SEARCH_BLOCK = 32;
+
     int count;
+
     /** Shape handles rather than slots, so that contacts of removed shapes are recognised later. */
     int[] shapeA;
 
     int[] shapeB;
+
+    /** The contacts that have points. */
+    int[] touching;
+
+    int touchingCount;
+
+    /** The bodies of the two shapes. */
+    int[] bodyA;
+
+    int[] bodyB;
     int[] pointCount;
     float[] normalX;
     float[] normalY;
@@ -26,6 +40,7 @@ final class Contacts {
 
     float[] pointY;
     float[] separation;
+
     /** Identifies each point, to recognise it in the next step. */
     int[] feature;
 
@@ -37,18 +52,41 @@ final class Contacts {
     private final Bodies bodies;
     private final Shapes shapes;
     private final Joints joints;
-    private final NarrowPhase narrowPhase;
-    private final Manifold manifold = new Manifold();
+    private final WorkerPool pool;
+
+    /** One per worker, because they hold scratch memory. */
+    private final NarrowPhase[] narrowPhases;
+
+    private final Manifold[] manifolds;
+
+    /** Whether a contact between bodies of which one is active was or became touching in this step. */
+    private boolean[] disturbed;
+
+    private final WorkerPool.Task collide;
+    private final WorkerPool.Task search;
     private final PairMap indices;
 
-    Contacts(Bodies bodies, Shapes shapes, Joints joints, int capacity) {
+    Contacts(Bodies bodies, Shapes shapes, Joints joints, WorkerPool pool, int capacity) {
         this.bodies = bodies;
         this.shapes = shapes;
         this.joints = joints;
-        narrowPhase = new NarrowPhase(shapes.store);
+        this.pool = pool;
+        narrowPhases = new NarrowPhase[pool.workers()];
+        manifolds = new Manifold[pool.workers()];
+        for (int i = 0; i < narrowPhases.length; i++) {
+            narrowPhases[i] = new NarrowPhase(shapes.store);
+            manifolds[i] = new Manifold();
+        }
+        collide = this::collideRange;
+        search = shapes.broadPhase::search;
+        shapes.broadPhase.setWorkers(pool.workers());
+        disturbed = new boolean[capacity];
+        touching = new int[capacity];
         indices = new PairMap(capacity);
         shapeA = new int[capacity];
         shapeB = new int[capacity];
+        bodyA = new int[capacity];
+        bodyB = new int[capacity];
         pointCount = new int[capacity];
         normalX = new float[capacity];
         normalY = new float[capacity];
@@ -67,17 +105,32 @@ final class Contacts {
     void update() {
         removeSeparated();
         addNew();
+        if (count > disturbed.length) {
+            disturbed = new boolean[shapeA.length];
+            touching = new int[shapeA.length];
+        }
+        pool.run(collide, count, COLLIDE_BLOCK);
+        touchingCount = 0;
         for (int i = 0; i < count; i++) {
-            int a = shapes.body[HandlePool.slotUnchecked(shapeA[i])];
-            int b = shapes.body[HandlePool.slotUnchecked(shapeB[i])];
-            if (bodies.active[a] || bodies.active[b]) {
+            if (disturbed[i]) {
+                // One body can have been placed onto the other, or have been taken away from under it.
+                bodies.wakeIfAsleep(bodyA[i]);
+                bodies.wakeIfAsleep(bodyB[i]);
+            }
+            if (pointCount[i] > 0) {
+                touching[touchingCount] = i;
+                touchingCount++;
+            }
+        }
+    }
+
+    private void collideRange(int from, int to, int worker) {
+        for (int i = from; i < to; i++) {
+            disturbed[i] = false;
+            if (bodies.active[bodyA[i]] || bodies.active[bodyB[i]]) {
                 boolean touched = pointCount[i] > 0;
-                collide(i);
-                if (touched || pointCount[i] > 0) {
-                    // One body can have been placed onto the other, or have been taken away from under it.
-                    bodies.wakeIfAsleep(a);
-                    bodies.wakeIfAsleep(b);
-                }
+                collide(i, narrowPhases[worker], manifolds[worker]);
+                disturbed[i] = touched || pointCount[i] > 0;
             }
         }
     }
@@ -118,7 +171,9 @@ final class Contacts {
 
     private void addNew() {
         BroadPhase broadPhase = shapes.broadPhase;
-        broadPhase.findPairs();
+        broadPhase.beginSearch();
+        pool.run(search, broadPhase.movedCount(), SEARCH_BLOCK);
+        broadPhase.finishSearch();
         for (int i = 0; i < broadPhase.pairCount(); i++) {
             int a = broadPhase.pairA(i);
             int b = broadPhase.pairB(i);
@@ -129,29 +184,29 @@ final class Contacts {
         }
     }
 
-    private void collide(int contact) {
+    private void collide(int contact, NarrowPhase narrowPhase, Manifold manifold) {
         int a = HandlePool.slotUnchecked(shapeA[contact]);
         int b = HandlePool.slotUnchecked(shapeB[contact]);
-        int bodyA = shapes.body[a];
-        int bodyB = shapes.body[b];
-        if (!shapes.mayTouch(a, b) || joints.areSeparated(bodyA, bodyB)) {
+        int ownerA = bodyA[contact];
+        int ownerB = bodyB[contact];
+        if (!shapes.mayTouch(a, b) || joints.areSeparated(ownerA, ownerB)) {
             // The contact remains, so that the bodies collide as soon as they are closer or the joint is gone.
             pointCount[contact] = 0;
             return;
         }
         narrowPhase.collide(
                 shapes.geometry[a],
-                bodies.posX[bodyA],
-                bodies.posY[bodyA],
-                bodies.cos[bodyA],
-                bodies.sin[bodyA],
+                bodies.posX[ownerA],
+                bodies.posY[ownerA],
+                bodies.cos[ownerA],
+                bodies.sin[ownerA],
                 shapes.geometry[b],
-                bodies.posX[bodyB],
-                bodies.posY[bodyB],
-                bodies.cos[bodyB],
-                bodies.sin[bodyB],
+                bodies.posX[ownerB],
+                bodies.posY[ownerB],
+                bodies.cos[ownerB],
+                bodies.sin[ownerB],
                 manifold);
-        matchImpulses(contact);
+        matchImpulses(contact, manifold);
         pointCount[contact] = manifold.pointCount();
         normalX[contact] = manifold.normalX();
         normalY[contact] = manifold.normalY();
@@ -164,7 +219,7 @@ final class Contacts {
     }
 
     /** Gives each new point the impulses of the old point with the same feature, or zero if there is none. */
-    private void matchImpulses(int contact) {
+    private void matchImpulses(int contact, Manifold manifold) {
         int first = 2 * contact;
         int oldCount = pointCount[contact];
         float normal0 = normalImpulse[first];
@@ -193,6 +248,8 @@ final class Contacts {
         }
         shapeA[count] = a;
         shapeB[count] = b;
+        bodyA[count] = shapes.bodyOf(a);
+        bodyB[count] = shapes.bodyOf(b);
         pointCount[count] = 0;
         indices.put(PairMap.key(a, b), count);
         count++;
@@ -210,6 +267,8 @@ final class Contacts {
     private void move(int from, int to) {
         shapeA[to] = shapeA[from];
         shapeB[to] = shapeB[from];
+        bodyA[to] = bodyA[from];
+        bodyB[to] = bodyB[from];
         pointCount[to] = pointCount[from];
         normalX[to] = normalX[from];
         normalY[to] = normalY[from];
@@ -226,6 +285,8 @@ final class Contacts {
     private void grow(int capacity) {
         shapeA = Arrays.copyOf(shapeA, capacity);
         shapeB = Arrays.copyOf(shapeB, capacity);
+        bodyA = Arrays.copyOf(bodyA, capacity);
+        bodyB = Arrays.copyOf(bodyB, capacity);
         pointCount = Arrays.copyOf(pointCount, capacity);
         normalX = Arrays.copyOf(normalX, capacity);
         normalY = Arrays.copyOf(normalY, capacity);

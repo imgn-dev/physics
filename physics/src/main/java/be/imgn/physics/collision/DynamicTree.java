@@ -10,27 +10,17 @@ import java.util.Arrays;
  * <p>Leaves store a fattened box, larger than the object, so that small movements leave the tree unchanged. Nodes live
  * in flat arrays; a proxy is the index of its leaf and stays the same until it is removed.
  *
- * <p>Reading from several threads at once is safe as long as no thread modifies the tree, except with
- * {@link #findOverlaps}, which stores its result in the tree.
+ * <p>Reading from several threads at once is safe as long as no thread modifies the tree.
  */
 public final class DynamicTree {
 
     /** Marks the absence of a node. */
     public static final int NULL = -1;
 
-    /** More than the height of a balanced tree with as many nodes as fit in an array. */
-    private static final int MAX_HEIGHT = 64;
-
     /** How many margins larger than a fresh box a stored one may be, on each side, before it is replaced. */
     private static final float SHRINK_MARGINS = 4f;
 
     private final float margin;
-
-    /** The nodes that {@link #findOverlaps} still has to visit: at most one per level, and the tree is balanced. */
-    private final int[] stack = new int[MAX_HEIGHT];
-
-    /** The result of {@link #findOverlaps}. */
-    private int[] overlaps = new int[MAX_HEIGHT];
 
     private final float[] combined = new float[Bounds.STRIDE];
     private final float[] scratch = new float[Bounds.STRIDE];
@@ -106,22 +96,36 @@ public final class DynamicTree {
      * @return whether the stored box changed
      */
     public boolean move(int proxy, float[] box, int offset, float dx, float dy) {
+        if (!isStale(proxy, box, offset, dx, dy)) {
+            return false;
+        }
         int stored = Bounds.STRIDE * proxy;
         Bounds.fatten(box, offset, margin, dx, dy, scratch, 0);
-        if (Bounds.contains(boxes, stored, box, offset)) {
-            // Still covered. Replace the box only if it has become needlessly large, such as after a sudden stop. The
-            // expected movement counts as slack, or a fast object's box would be replaced on almost every update.
-            float slack = SHRINK_MARGINS * margin + Math.max(Math.abs(dx), Math.abs(dy));
-            Bounds.fatten(scratch, 0, slack, 0f, 0f, scratch, 0);
-            if (Bounds.contains(scratch, 0, boxes, stored)) {
-                return false;
-            }
-            Bounds.fatten(box, offset, margin, dx, dy, scratch, 0);
-        }
         removeLeaf(proxy);
         System.arraycopy(scratch, 0, boxes, stored, Bounds.STRIDE);
         insertLeaf(proxy);
         return true;
+    }
+
+    /**
+     * Returns whether {@link #move} would change the tree. This is safe to call from several threads at once.
+     *
+     * @param proxy the object's proxy
+     * @param box an array holding the new bounding box
+     * @param offset the position of the box in the array
+     * @param dx the expected movement along x until the next update
+     * @param dy the expected movement along y until the next update
+     * @return whether the stored box must be replaced
+     */
+    boolean isStale(int proxy, float[] box, int offset, float dx, float dy) {
+        int stored = Bounds.STRIDE * proxy;
+        if (!Bounds.contains(boxes, stored, box, offset)) {
+            return true;
+        }
+        // Still covered. Replace the box only if it has become needlessly large, such as after a sudden stop. The
+        // expected movement counts as slack, or a fast object's box would be replaced on almost every update.
+        float slack = SHRINK_MARGINS * margin + Math.max(Math.abs(dx), Math.abs(dy));
+        return !Bounds.containsWithin(box, offset, margin + slack, dx, dy, boxes, stored);
     }
 
     /**
@@ -223,12 +227,13 @@ public final class DynamicTree {
      *
      * @param box an array holding the box
      * @param offset the position of the box in the array
-     * @return the number of objects; {@link #overlap} returns each of them, until the next call
+     * @param out receives the objects
      */
-    int findOverlaps(float[] box, int offset) {
-        int count = 0;
+    void findOverlaps(float[] box, int offset, SearchBuffer out) {
+        int[] stack = out.stack;
         int depth = 0;
         int node = root;
+        out.count = 0;
         while (node != NULL) {
             if (Bounds.overlap(boxes, Bounds.STRIDE * node, box, offset)) {
                 int first = child1[node];
@@ -238,20 +243,11 @@ public final class DynamicTree {
                     node = first;
                     continue;
                 }
-                if (count == overlaps.length) {
-                    overlaps = Arrays.copyOf(overlaps, 2 * count);
-                }
-                overlaps[count] = node;
-                count++;
+                out.add(node);
             }
             depth--;
             node = depth < 0 ? NULL : stack[depth];
         }
-        return count;
-    }
-
-    int overlap(int i) {
-        return overlaps[i];
     }
 
     /** Walks the tree in depth-first order. Following parent links makes a stack unnecessary. */

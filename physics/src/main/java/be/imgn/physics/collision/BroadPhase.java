@@ -27,6 +27,15 @@ public final class BroadPhase {
     private int[] pairs;
     private int pairCount;
 
+    /** One per worker. */
+    private SearchBuffer[] buffers = {new SearchBuffer()};
+
+    /** For each element of {@link #moved}, which worker handled it, and where its pairs start and end. */
+    private int[] searchWorker;
+
+    private int[] searchStart;
+    private int[] searchEnd;
+
     /**
      * Creates an empty broad phase.
      *
@@ -39,6 +48,9 @@ public final class BroadPhase {
         movedIndex = new int[2 * initialCapacity];
         Arrays.fill(movedIndex, NOT_MOVED);
         pairs = new int[2 * initialCapacity];
+        searchWorker = new int[initialCapacity];
+        searchStart = new int[initialCapacity];
+        searchEnd = new int[initialCapacity];
     }
 
     /**
@@ -107,21 +119,106 @@ public final class BroadPhase {
     }
 
     /**
+     * Returns whether {@link #move} would change anything. This is safe to call from several threads at once.
+     *
+     * @param proxy the object's proxy
+     * @param box an array holding the new bounding box
+     * @param offset the position of the box in the array
+     * @param dx the expected movement along x until the next update
+     * @param dy the expected movement along y until the next update
+     * @return whether the stored box must be replaced
+     */
+    public boolean isStale(int proxy, float[] box, int offset, float dx, float dy) {
+        return tree(proxy).isStale(proxy >> 1, box, offset, dx, dy);
+    }
+
+    /**
+     * Sets how many threads can search at the same time.
+     *
+     * @param workers the number of threads
+     */
+    public void setWorkers(int workers) {
+        buffers = new SearchBuffer[workers];
+        for (int i = 0; i < workers; i++) {
+            buffers[i] = new SearchBuffer();
+        }
+    }
+
+    /**
      * Finds all overlapping pairs with at least one object that was added or moved since the last call, each pair once.
      * This includes pairs that already overlapped before.
      */
     public void findPairs() {
-        pairCount = 0;
-        for (int i = 0; i < movedCount; i++) {
-            int proxy = moved[i];
-            collectPairs(proxy, 0);
-            if ((proxy & 1) == 0) {
-                collectPairs(proxy, 1);
-            }
+        beginSearch();
+        search(0, movedCount, 0);
+        finishSearch();
+    }
+
+    /**
+     * Starts the same search as {@link #findPairs}, but for several threads. They must then together call
+     * {@link #search} for all objects that moved, and one of them {@link #finishSearch} at the end.
+     */
+    public void beginSearch() {
+        if (movedCount > searchWorker.length) {
+            searchWorker = new int[moved.length];
+            searchStart = new int[moved.length];
+            searchEnd = new int[moved.length];
         }
+        int maxProxies = 0;
+        for (SearchBuffer buffer : buffers) {
+            maxProxies = Math.max(maxProxies, buffer.proxies.length);
+        }
+        for (SearchBuffer buffer : buffers) {
+            // Which thread finds which pairs differs from step to step. Making room for the largest result so far in
+            // all
+            // buffers prevents that one of them still has to grow long after the start.
+            buffer.begin(maxProxies, pairs.length);
+        }
+    }
+
+    /**
+     * Returns the number of objects that were added or moved since the last search.
+     *
+     * @return the number of objects
+     */
+    public int movedCount() {
+        return movedCount;
+    }
+
+    /**
+     * Searches pairs for some of the objects that moved.
+     *
+     * @param from the index of the first object
+     * @param to the index after the last object
+     * @param worker the number of the thread, from 0
+     */
+    public void search(int from, int to, int worker) {
+        SearchBuffer buffer = buffers[worker];
+        for (int i = from; i < to; i++) {
+            int proxy = moved[i];
+            searchWorker[i] = worker;
+            searchStart[i] = buffer.pairsLength;
+            collectPairs(proxy, 0, buffer);
+            if ((proxy & 1) == 0) {
+                collectPairs(proxy, 1, buffer);
+            }
+            searchEnd[i] = buffer.pairsLength;
+        }
+    }
+
+    /** Collects the pairs of all threads, in an order that does not depend on which thread found them. */
+    public void finishSearch() {
+        int length = 0;
         for (int i = 0; i < movedCount; i++) {
+            int size = searchEnd[i] - searchStart[i];
+            if (length + size > pairs.length) {
+                pairs = Arrays.copyOf(pairs, Math.max(length + size, 2 * pairs.length));
+            }
+            System.arraycopy(buffers[searchWorker[i]].pairs, searchStart[i], pairs, length, size);
+            length += size;
             movedIndex[moved[i]] = NOT_MOVED;
         }
+        pairCount = length / 2;
         movedCount = 0;
     }
 
@@ -161,30 +258,19 @@ public final class BroadPhase {
         return pairs[2 * pair + 1];
     }
 
-    private void collectPairs(int proxy, int kind) {
+    private void collectPairs(int proxy, int kind, SearchBuffer buffer) {
         DynamicTree tree = trees[kind];
-        float[] boxes = tree(proxy).boxes();
-        int box = boxOffset(proxy);
         int data = tree(proxy).userData(proxy >> 1);
-        int count = tree.findOverlaps(boxes, box);
-        for (int i = 0; i < count; i++) {
-            int leaf = tree.overlap(i);
+        tree.findOverlaps(tree(proxy).boxes(), boxOffset(proxy), buffer);
+        for (int i = 0; i < buffer.count; i++) {
+            int leaf = buffer.proxies[i];
             int other = 2 * leaf + kind;
             // When both moved, each finds the other: only the lowest proxy reports the pair.
             boolean reportedByOther = other < proxy && movedIndex[other] != NOT_MOVED;
             if (other != proxy && !reportedByOther) {
-                addPair(data, tree.userData(leaf));
+                buffer.addPair(data, tree.userData(leaf));
             }
         }
-    }
-
-    private void addPair(int a, int b) {
-        if (2 * pairCount == pairs.length) {
-            pairs = Arrays.copyOf(pairs, 2 * pairs.length);
-        }
-        pairs[2 * pairCount] = Math.min(a, b);
-        pairs[2 * pairCount + 1] = Math.max(a, b);
-        pairCount++;
     }
 
     private void markMoved(int proxy) {

@@ -88,6 +88,15 @@ public final class Bounds {
                 && b[j + MIN_Y] <= a[i + MAX_Y];
     }
 
+    /** Whether box a, grown by a margin and stretched like in {@link #fatten}, contains the whole box b. */
+    @SuppressWarnings({"checkstyle:ParameterNumber", "checkstyle:JavadocMethod"})
+    public static boolean containsWithin(float[] a, int i, float margin, float dx, float dy, float[] b, int j) {
+        return a[i + MIN_X] - margin + Math.min(dx, 0f) <= b[j + MIN_X]
+                && a[i + MIN_Y] - margin + Math.min(dy, 0f) <= b[j + MIN_Y]
+                && b[j + MAX_X] <= a[i + MAX_X] + margin + Math.max(dx, 0f)
+                && b[j + MAX_Y] <= a[i + MAX_Y] + margin + Math.max(dy, 0f);
+    }
+
     /** Whether two boxes are exactly the same. */
     @SuppressWarnings("checkstyle:JavadocMethod")
     public static boolean equal(float[] a, int i, float[] b, int j) {

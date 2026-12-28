@@ -15,23 +15,21 @@ import java.util.Objects;
  * never reused; passing it to a method then throws an {@link IllegalArgumentException}. Handles are only meaningful for
  * the world that created them, and handles of bodies, shapes and joints are not interchangeable. No handle is ever 0.
  *
- * <p>The same calls in the same order give bit-identical results. A world is not safe for use by several threads.
+ * <p>The same calls in the same order give bit-identical results on the same machine and JVM, whatever the number of
+ * workers. A world can use several threads internally, but only one thread at a time may call its methods.
  */
-public final class World {
+public final class World implements AutoCloseable {
 
-    private final float gravityX;
-    private final float gravityY;
     private final float timestep;
-    private final int substeps;
     private final boolean sleeping;
 
+    private final WorkerPool pool;
     private final Bodies bodies;
     private final Shapes shapes;
     private final Joints joints;
     private final Contacts contacts;
     private final Islands islands;
-    private final ContactSolver contactSolver;
-    private final JointSolver jointSolver;
+    private final Solver solver;
     private final Queries queries;
 
     /**
@@ -40,48 +38,46 @@ public final class World {
      * @param config the settings
      */
     public World(WorldConfig config) {
-        gravityX = config.gravityX();
-        gravityY = config.gravityY();
         timestep = config.timestep();
-        substeps = config.substeps();
         sleeping = config.sleeping();
         int capacity = config.initialCapacity();
+        pool = new WorkerPool(config.workers());
         bodies = new Bodies(capacity);
-        shapes = new Shapes(bodies, capacity);
+        shapes = new Shapes(bodies, pool, capacity);
         joints = new Joints(bodies, capacity);
-        contacts = new Contacts(bodies, shapes, joints, 2 * capacity);
-        islands = new Islands(bodies, shapes, contacts, joints, capacity);
-        contactSolver = new ContactSolver(bodies, shapes, contacts, 2 * capacity);
-        jointSolver = new JointSolver(bodies, joints, capacity);
+        contacts = new Contacts(bodies, shapes, joints, pool, 2 * capacity);
+        islands = new Islands(bodies, contacts, joints, capacity);
+        Schedule schedule = new Schedule(bodies, contacts, joints, islands, capacity);
+        SolverBodies state = new SolverBodies(bodies, capacity + 1);
+        ContactSolver contactSolver = new ContactSolver(bodies, state, shapes, contacts, schedule, 2 * capacity);
+        JointSolver jointSolver = new JointSolver(bodies, state, joints, schedule, capacity);
+        solver = new Solver(config, state, schedule, contactSolver, jointSolver, pool);
         queries = new Queries(bodies, shapes);
     }
 
     /** Advances the simulation by one timestep. */
     public void step() {
-        contacts.update();
-        islands.update();
-        float h = timestep / substeps;
-        float inverseH = substeps / timestep;
-        jointSolver.prepare(h);
-        contactSolver.prepare(h);
-        for (int i = 0; i < substeps; i++) {
-            bodies.integrateVelocities(h, gravityX, gravityY);
-            jointSolver.warmStart();
-            contactSolver.warmStart();
-            // Contacts go last, because bodies that overlap look worse than a joint that gives way a little.
-            jointSolver.solve(true);
-            contactSolver.solve(inverseH, true);
-            bodies.integratePositions(h);
-            jointSolver.solve(false);
-            contactSolver.solve(inverseH, false);
+        try {
+            contacts.update();
+            islands.update();
+            solver.step();
+            bodies.settleStatic();
+            shapes.updateMovingBoxes(timestep);
+            if (sleeping) {
+                islands.sleep(timestep);
+            }
+        } finally {
+            pool.rest();
         }
-        contactSolver.applyRestitution();
-        contactSolver.storeImpulses();
-        bodies.finishStep();
-        shapes.updateMovingBoxes(timestep);
-        if (sleeping) {
-            islands.sleep(timestep);
-        }
+    }
+
+    /**
+     * Stops the worker threads. Only needed with more than one worker, but always allowed. The world remains usable,
+     * but from then on, only the calling thread simulates it.
+     */
+    @Override
+    public void close() {
+        pool.close();
     }
 
     /**

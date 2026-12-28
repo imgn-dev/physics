@@ -18,6 +18,7 @@ public final class WorldConfig {
     private float timestep = DEFAULT_TIMESTEP;
     private int substeps = DEFAULT_SUBSTEPS;
     private boolean sleeping = true;
+    private int workers = 1;
     private int initialCapacity = DEFAULT_CAPACITY;
 
     /** Creates a configuration with the default values. */
@@ -92,6 +93,26 @@ public final class WorldConfig {
 
     boolean sleeping() {
         return sleeping;
+    }
+
+    /**
+     * Sets the number of threads that simulate the world, including the one that calls {@link World#step}. By default,
+     * everything runs on the calling thread. The number of threads never affects the result. More threads than
+     * processor cores make a step slower.
+     *
+     * <p>A world with more than one worker must be closed after use, or its threads remain.
+     *
+     * @param count the number of threads, at least 1
+     * @return this configuration
+     * @throws IllegalArgumentException if the value is less than 1
+     */
+    public WorldConfig workers(int count) {
+        workers = atLeastOne(count, "workers");
+        return this;
+    }
+
+    int workers() {
+        return workers;
     }
 
     /**

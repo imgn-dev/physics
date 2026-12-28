@@ -6,15 +6,15 @@ package be.imgn.physics.collision;
  * <p>Points are relative to the origin of shape A's body, but along the world's axes. This keeps them precise far from
  * the world's origin.
  */
-public final class Manifold {
+public final class Manifold extends PaddedScratch {
 
     private float normalX;
     private float normalY;
     private int pointCount;
-    private final float[] pointX = new float[2];
-    private final float[] pointY = new float[2];
-    private final float[] separation = new float[2];
-    private final int[] feature = new int[2];
+    private final float[] pointX = new float[MIN_ARRAY];
+    private final float[] pointY = new float[MIN_ARRAY];
+    private final float[] separation = new float[MIN_ARRAY];
+    private final int[] feature = new int[MIN_ARRAY];
 
     public int pointCount() {
         return pointCount;

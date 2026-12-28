@@ -9,6 +9,7 @@ import java.util.Arrays;
  * <p>Uses a union-find structure that is rebuilt in every step. Static bodies do not connect islands: they cannot pass
  * on any movement.
  */
+@SuppressWarnings("checkstyle:VisibilityModifier")
 final class Islands {
 
     /** How long an island must be almost motionless before it falls asleep, in seconds. */
@@ -20,8 +21,10 @@ final class Islands {
     /** The highest angular speed that counts as motionless, in radians per second. */
     private static final float MAX_SLEEP_ANGULAR_SPEED = 0.05f;
 
+    /** For each body, the one that represents its island. */
+    int[] root;
+
     private final Bodies bodies;
-    private final Shapes shapes;
     private final Contacts contacts;
     private final Joints joints;
 
@@ -34,12 +37,12 @@ final class Islands {
     /** For each root, the shortest time that any body in the island has been motionless. */
     private float[] restTime;
 
-    Islands(Bodies bodies, Shapes shapes, Contacts contacts, Joints joints, int capacity) {
+    Islands(Bodies bodies, Contacts contacts, Joints joints, int capacity) {
         this.bodies = bodies;
-        this.shapes = shapes;
         this.contacts = contacts;
         this.joints = joints;
         parent = new int[capacity];
+        root = new int[capacity];
         awake = new boolean[capacity];
         restTime = new float[capacity];
     }
@@ -52,6 +55,7 @@ final class Islands {
         if (end > parent.length) {
             int capacity = Math.max(end, 2 * parent.length);
             parent = new int[capacity];
+            root = new int[capacity];
             awake = new boolean[capacity];
             restTime = new float[capacity];
         }
@@ -68,19 +72,17 @@ final class Islands {
             }
         }
         for (int i = 0; i < end; i++) {
-            if (awake[find(i)]) {
+            root[i] = find(i);
+            if (awake[root[i]]) {
                 bodies.wakeIfAsleep(i);
             }
         }
     }
 
     private void connectContacts() {
-        for (int i = 0; i < contacts.count; i++) {
-            if (contacts.pointCount[i] > 0) {
-                int a = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[i])];
-                int b = shapes.body[HandlePool.slotUnchecked(contacts.shapeB[i])];
-                connect(a, b);
-            }
+        for (int i = 0; i < contacts.touchingCount; i++) {
+            int contact = contacts.touching[i];
+            connect(contacts.bodyA[contact], contacts.bodyB[contact]);
         }
     }
 
@@ -106,12 +108,11 @@ final class Islands {
         for (int i = 0; i < end; i++) {
             if (bodies.isAwake(i)) {
                 bodies.restTime[i] = isMotionless(i) ? bodies.restTime[i] + timestep : 0f;
-                int root = find(i);
-                restTime[root] = Math.min(restTime[root], bodies.restTime[i]);
+                restTime[root[i]] = Math.min(restTime[root[i]], bodies.restTime[i]);
             }
         }
         for (int i = 0; i < end; i++) {
-            if (bodies.isAwake(i) && restTime[find(i)] >= TIME_TO_SLEEP) {
+            if (bodies.isAwake(i) && restTime[root[i]] >= TIME_TO_SLEEP) {
                 bodies.sleep(i);
             }
         }

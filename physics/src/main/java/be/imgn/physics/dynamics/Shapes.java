@@ -18,6 +18,8 @@ final class Shapes {
      */
     private static final float PREDICTED_STEPS = 16f;
 
+    private static final int BOX_BLOCK = 256;
+
     /** The narrow phase already reports contacts between shapes at this distance, so the trees must find them. */
     private static final float CONTACT_MARGIN = NarrowPhase.SPECULATIVE_DISTANCE;
 
@@ -39,6 +41,13 @@ final class Shapes {
     /** The bounding box of each shape, grown by the contact margin. */
     private float[] boxes;
 
+    /** Whether the box of each shape in the broad phase must be replaced. */
+    private boolean[] stale;
+
+    private float predictedTime;
+    private final WorkerPool pool;
+    private final WorkerPool.Task computeBoxes;
+
     /** The next shape of the same body, or {@link Bodies#NO_SHAPE}. */
     private int[] next;
 
@@ -49,8 +58,10 @@ final class Shapes {
     private float[] centerY;
     private float[] inertia;
 
-    Shapes(Bodies bodies, int capacity) {
+    Shapes(Bodies bodies, WorkerPool pool, int capacity) {
         this.bodies = bodies;
+        this.pool = pool;
+        computeBoxes = (from, to, worker) -> computeBoxes(from, to);
         handles = new HandlePool("shape", capacity);
         store = new ShapeStore(capacity);
         broadPhase = new BroadPhase(capacity);
@@ -59,6 +70,7 @@ final class Shapes {
         proxy = new int[capacity];
         friction = new float[capacity];
         boxes = new float[Bounds.STRIDE * capacity];
+        stale = new boolean[capacity];
         restitution = new float[capacity];
         next = new int[capacity];
         mass = new float[capacity];
@@ -121,15 +133,38 @@ final class Shapes {
 
     /** Updates the bounding boxes of all bodies that can have moved during a step. */
     void updateMovingBoxes(float timestep) {
-        float time = PREDICTED_STEPS * timestep;
+        predictedTime = PREDICTED_STEPS * timestep;
+        pool.run(computeBoxes, handles.slotEnd(), BOX_BLOCK);
+        // Only one thread at a time can change the trees.
         for (int slot = 0; slot < handles.slotEnd(); slot++) {
-            if (handles.isUsed(slot) && bodies.isAwake(body[slot])) {
-                computeBox(slot, CONTACT_MARGIN, boxes, Bounds.STRIDE * slot);
+            if (stale[slot]) {
                 int owner = body[slot];
                 broadPhase.move(
-                        proxy[slot], boxes, Bounds.STRIDE * slot, time * bodies.velX[owner], time * bodies.velY[owner]);
+                        proxy[slot],
+                        boxes,
+                        Bounds.STRIDE * slot,
+                        predictedTime * bodies.velX[owner],
+                        predictedTime * bodies.velY[owner]);
             }
         }
+    }
+
+    private void computeBoxes(int from, int to) {
+        for (int slot = from; slot < to; slot++) {
+            stale[slot] = false;
+            if (handles.isUsed(slot) && bodies.isAwake(body[slot])) {
+                int box = Bounds.STRIDE * slot;
+                computeBox(slot, CONTACT_MARGIN, boxes, box);
+                float dx = predictedTime * bodies.velX[body[slot]];
+                float dy = predictedTime * bodies.velY[body[slot]];
+                stale[slot] = broadPhase.isStale(proxy[slot], boxes, box, dx, dy);
+            }
+        }
+    }
+
+    /** The body of a shape, given by its handle. */
+    int bodyOf(int shape) {
+        return body[HandlePool.slotUnchecked(shape)];
     }
 
     /**
@@ -200,6 +235,7 @@ final class Shapes {
         proxy = Arrays.copyOf(proxy, capacity);
         friction = Arrays.copyOf(friction, capacity);
         boxes = Arrays.copyOf(boxes, Bounds.STRIDE * capacity);
+        stale = new boolean[capacity];
         restitution = Arrays.copyOf(restitution, capacity);
         next = Arrays.copyOf(next, capacity);
         mass = Arrays.copyOf(mass, capacity);

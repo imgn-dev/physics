@@ -110,6 +110,7 @@ class WorldTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new Material().friction(-1f));
         assertThatIllegalArgumentException().isThrownBy(() -> new WorldConfig().timestep(0f));
         assertThatIllegalArgumentException().isThrownBy(() -> new WorldConfig().substeps(0));
+        assertThatIllegalArgumentException().isThrownBy(() -> new WorldConfig().workers(0));
     }
 
     @Test

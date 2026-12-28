@@ -9,8 +9,6 @@ final class Bodies {
 
     static final int NO_SHAPE = -1;
 
-    private static final float SINE_CUBIC = 1f / 6f;
-
     final HandlePool handles;
 
     boolean[] dynamic;
@@ -37,16 +35,6 @@ final class Bodies {
 
     float[] velY;
     float[] angularVelocity;
-
-    /**
-     * The movement of the centre of mass and the rotation since the start of the step. Accumulating these small numbers
-     * separately loses less precision than updating the position in every substep.
-     */
-    float[] deltaX;
-
-    float[] deltaY;
-    float[] deltaCos;
-    float[] deltaSin;
 
     float[] forceX;
     float[] forceY;
@@ -81,10 +69,6 @@ final class Bodies {
         velX = new float[capacity];
         velY = new float[capacity];
         angularVelocity = new float[capacity];
-        deltaX = new float[capacity];
-        deltaY = new float[capacity];
-        deltaCos = new float[capacity];
-        deltaSin = new float[capacity];
         forceX = new float[capacity];
         forceY = new float[capacity];
         torque = new float[capacity];
@@ -107,10 +91,6 @@ final class Bodies {
         velX[body] = isDynamic ? def.velocityX() : 0f;
         velY[body] = isDynamic ? def.velocityY() : 0f;
         angularVelocity[body] = isDynamic ? def.angularVelocity() : 0f;
-        deltaX[body] = 0f;
-        deltaY[body] = 0f;
-        deltaCos[body] = 1f;
-        deltaSin[body] = 0f;
         forceX[body] = 0f;
         forceY[body] = 0f;
         torque[body] = 0f;
@@ -183,59 +163,38 @@ final class Bodies {
         angularVelocity[body] += inverseInertia[body] * Vectors.cross(px - centerX[body], py - centerY[body], ix, iy);
     }
 
-    /** The first half of semi-implicit Euler: accelerates bodies. */
-    void integrateVelocities(float h, float gravityX, float gravityY) {
-        for (int i = 0; i < handles.slotEnd(); i++) {
-            if (isAwake(i)) {
-                velX[i] += h * (gravityX + inverseMass[i] * forceX[i]);
-                velY[i] += h * (gravityY + inverseMass[i] * forceY[i]);
-                angularVelocity[i] += h * inverseInertia[i] * torque[i];
-            }
-        }
+    /** Applies the new velocity of a body and its movement during a step, and clears its forces. */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    void finishStep(
+            int body,
+            float newVelX,
+            float newVelY,
+            float newAngularVelocity,
+            float deltaX,
+            float deltaY,
+            float deltaCos,
+            float deltaSin) {
+        velX[body] = newVelX;
+        velY[body] = newVelY;
+        angularVelocity[body] = newAngularVelocity;
+        float newCos = Vectors.rotateX(deltaCos, deltaSin, cos[body], sin[body]);
+        float newSin = Vectors.rotateY(deltaCos, deltaSin, cos[body], sin[body]);
+        float length = Vectors.length(newCos, newSin);
+        cos[body] = newCos / length;
+        sin[body] = newSin / length;
+        centerX[body] += deltaX;
+        centerY[body] += deltaY;
+        posX[body] = centerX[body] - Vectors.rotateX(cos[body], sin[body], localCenterX[body], localCenterY[body]);
+        posY[body] = centerY[body] - Vectors.rotateY(cos[body], sin[body], localCenterX[body], localCenterY[body]);
+        forceX[body] = 0f;
+        forceY[body] = 0f;
+        torque[body] = 0f;
     }
 
-    /** The second half of semi-implicit Euler: moves bodies with their new velocity. */
-    void integratePositions(float h) {
+    /** Marks that the changes to all static bodies have been dealt with. */
+    void settleStatic() {
         for (int i = 0; i < handles.slotEnd(); i++) {
-            if (isAwake(i)) {
-                deltaX[i] += h * velX[i];
-                deltaY[i] += h * velY[i];
-
-                // The Taylor series of sine and cosine up to the third order. The error is negligible for the small
-                // angles in a substep, and normalising the result keeps it a rotation for any angle.
-                float angle = h * angularVelocity[i];
-                float c = 1f - angle * angle / 2;
-                float s = angle - angle * angle * angle * SINE_CUBIC;
-                float newCos = deltaCos[i] * c - deltaSin[i] * s;
-                float newSin = deltaSin[i] * c + deltaCos[i] * s;
-                float length = Vectors.length(newCos, newSin);
-                deltaCos[i] = newCos / length;
-                deltaSin[i] = newSin / length;
-            }
-        }
-    }
-
-    /** Adds the movement during the step to the positions, and clears the forces. */
-    void finishStep() {
-        for (int i = 0; i < handles.slotEnd(); i++) {
-            if (isAwake(i)) {
-                float newCos = Vectors.rotateX(deltaCos[i], deltaSin[i], cos[i], sin[i]);
-                float newSin = Vectors.rotateY(deltaCos[i], deltaSin[i], cos[i], sin[i]);
-                float length = Vectors.length(newCos, newSin);
-                cos[i] = newCos / length;
-                sin[i] = newSin / length;
-                centerX[i] += deltaX[i];
-                centerY[i] += deltaY[i];
-                posX[i] = centerX[i] - Vectors.rotateX(cos[i], sin[i], localCenterX[i], localCenterY[i]);
-                posY[i] = centerY[i] - Vectors.rotateY(cos[i], sin[i], localCenterX[i], localCenterY[i]);
-                deltaX[i] = 0f;
-                deltaY[i] = 0f;
-                deltaCos[i] = 1f;
-                deltaSin[i] = 0f;
-                forceX[i] = 0f;
-                forceY[i] = 0f;
-                torque[i] = 0f;
-            } else {
+            if (!dynamic[i]) {
                 active[i] = false;
             }
         }
@@ -259,10 +218,6 @@ final class Bodies {
         velX = Arrays.copyOf(velX, capacity);
         velY = Arrays.copyOf(velY, capacity);
         angularVelocity = Arrays.copyOf(angularVelocity, capacity);
-        deltaX = Arrays.copyOf(deltaX, capacity);
-        deltaY = Arrays.copyOf(deltaY, capacity);
-        deltaCos = Arrays.copyOf(deltaCos, capacity);
-        deltaSin = Arrays.copyOf(deltaSin, capacity);
         forceX = Arrays.copyOf(forceX, capacity);
         forceY = Arrays.copyOf(forceY, capacity);
         torque = Arrays.copyOf(torque, capacity);

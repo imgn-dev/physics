@@ -120,6 +120,11 @@ final class Joints {
         }
     }
 
+    /** Whether a joint exists and has an effect in this step. */
+    boolean isAwake(int joint) {
+        return handles.isUsed(joint) && (bodies.isAwake(bodyA[joint]) || bodies.isAwake(bodyB[joint]));
+    }
+
     /** Whether a joint keeps two bodies from colliding. */
     boolean areSeparated(int a, int b) {
         return separatedCount > 0

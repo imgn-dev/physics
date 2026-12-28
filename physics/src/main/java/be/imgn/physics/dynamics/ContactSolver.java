@@ -36,27 +36,27 @@ final class ContactSolver {
     private static final float RESTITUTION_THRESHOLD = 1f;
 
     private final Bodies bodies;
+    private final SolverBodies state;
     private final Shapes shapes;
     private final Contacts contacts;
+    private final Schedule schedule;
     private final Softness softness = new Softness();
 
-    /** The number of touching contacts. The arrays down to the friction have one element for each of them. */
-    private int count;
-
+    /** The arrays down to the friction have one element for each contact in the schedule. */
     private int[] bodyA;
+
     private int[] bodyB;
 
-    /** The index of the first point of each contact, followed by the total number of points. */
-    private int[] firstPoint;
+    private int[] pointCount;
 
     private float[] normalX;
     private float[] normalY;
     private float[] friction;
 
-    /** The index of each point in {@link Contacts}. The arrays from here on have one element per point. */
-    private int[] source;
-
-    /** The contact point relative to each centre of mass, at the start of the step. */
+    /**
+     * The contact point relative to each centre of mass, at the start of the step. The arrays from here on have two
+     * elements for each contact, of which the second is unused if there is only one point.
+     */
     private float[] anchorAX;
 
     private float[] anchorAY;
@@ -84,41 +84,44 @@ final class ContactSolver {
 
     private float[] maxImpulse;
 
-    ContactSolver(Bodies bodies, Shapes shapes, Contacts contacts, int capacity) {
+    ContactSolver(
+            Bodies bodies, SolverBodies state, Shapes shapes, Contacts contacts, Schedule schedule, int capacity) {
         this.bodies = bodies;
+        this.state = state;
         this.shapes = shapes;
         this.contacts = contacts;
+        this.schedule = schedule;
         allocate(capacity);
     }
 
-    /** Collects the contact points at the start of a step that has substeps of h seconds. */
-    void prepare(float h) {
+    /** Starts a step that has substeps of h seconds. */
+    void begin(float h) {
         softness.set(Math.min(CONTACT_HERTZ, MAX_HERTZ_FRACTION / h), DAMPING_RATIO, h);
-        if (contacts.count > bodyA.length) {
-            allocate(Math.max(contacts.count, 2 * bodyA.length));
+        if (schedule.contactCount > bodyA.length) {
+            allocate(Math.max(schedule.contactCount, 2 * bodyA.length));
         }
-        count = 0;
-        firstPoint[0] = 0;
-        for (int contact = 0; contact < contacts.count; contact++) {
-            int a = shapes.body[HandlePool.slotUnchecked(contacts.shapeA[contact])];
-            int b = shapes.body[HandlePool.slotUnchecked(contacts.shapeB[contact])];
-            if (contacts.pointCount[contact] > 0 && (bodies.isAwake(a) || bodies.isAwake(b))) {
-                prepareContact(contact, a, b);
-            }
+    }
+
+    /** Collects what is needed to solve a range of the schedule. */
+    void prepare(int from, int to) {
+        for (int i = from; i < to; i++) {
+            prepareContact(i, schedule.contactList[i]);
         }
     }
 
     /**
-     * Applies impulses to all points once.
+     * Applies impulses to all points of a range of contacts once.
      *
+     * @param from the first position in the schedule
+     * @param to the position after the last one
      * @param inverseH one divided by the duration of a substep
      * @param push whether to push overlapping bodies apart, or only to stop them from approaching
      */
-    void solve(float inverseH, boolean push) {
+    void solve(int from, int to, float inverseH, boolean push) {
         float biasRate = push ? softness.biasRate() : 0f;
         float massScale = push ? softness.massScale() : 1f;
         float impulseScale = push ? softness.impulseScale() : 0f;
-        for (int i = 0; i < count; i++) {
+        for (int i = from; i < to; i++) {
             solveContact(i, inverseH, biasRate, massScale, impulseScale);
         }
     }
@@ -136,25 +139,25 @@ final class ContactSolver {
         float nx = normalX[i];
         float ny = normalY[i];
         float mu = friction[i];
-        float dx = bodies.deltaX[b] - bodies.deltaX[a];
-        float dy = bodies.deltaY[b] - bodies.deltaY[a];
-        float cosA = bodies.deltaCos[a];
-        float sinA = bodies.deltaSin[a];
-        float cosB = bodies.deltaCos[b];
-        float sinB = bodies.deltaSin[b];
-        float massA = bodies.inverseMass[a];
-        float massB = bodies.inverseMass[b];
-        float inertiaA = bodies.inverseInertia[a];
-        float inertiaB = bodies.inverseInertia[b];
-        float vax = bodies.velX[a];
-        float vay = bodies.velY[a];
-        float wa = bodies.angularVelocity[a];
-        float vbx = bodies.velX[b];
-        float vby = bodies.velY[b];
-        float wb = bodies.angularVelocity[b];
+        float dx = state.deltaX[b] - state.deltaX[a];
+        float dy = state.deltaY[b] - state.deltaY[a];
+        float cosA = state.deltaCos[a];
+        float sinA = state.deltaSin[a];
+        float cosB = state.deltaCos[b];
+        float sinB = state.deltaSin[b];
+        float massA = state.inverseMass[a];
+        float massB = state.inverseMass[b];
+        float inertiaA = state.inverseInertia[a];
+        float inertiaB = state.inverseInertia[b];
+        float vax = state.velX[a];
+        float vay = state.velY[a];
+        float wa = state.angularVelocity[a];
+        float vbx = state.velX[b];
+        float vby = state.velY[b];
+        float wb = state.angularVelocity[b];
 
-        int end = firstPoint[i + 1];
-        for (int p = firstPoint[i]; p < end; p++) {
+        int end = 2 * i + pointCount[i];
+        for (int p = 2 * i; p < end; p++) {
             float ax = anchorAX[p];
             float ay = anchorAY[p];
             float bx = anchorBX[p];
@@ -211,12 +214,17 @@ final class ContactSolver {
             wb += inertiaB * Vectors.cross(bx, by, px, py);
         }
 
-        bodies.velX[a] = vax;
-        bodies.velY[a] = vay;
-        bodies.angularVelocity[a] = wa;
-        bodies.velX[b] = vbx;
-        bodies.velY[b] = vby;
-        bodies.angularVelocity[b] = wb;
+        // Different threads can use the position of the static bodies, which must therefore not be written to.
+        if (a != SolverBodies.STATIC) {
+            state.velX[a] = vax;
+            state.velY[a] = vay;
+            state.angularVelocity[a] = wa;
+        }
+        if (b != SolverBodies.STATIC) {
+            state.velX[b] = vbx;
+            state.velY[b] = vby;
+            state.angularVelocity[b] = wb;
+        }
     }
 
     private static float clamp(float value, float limit) {
@@ -227,11 +235,11 @@ final class ContactSolver {
     }
 
     /** Applies the accumulated impulses again, at the start of a substep. */
-    void warmStart() {
-        for (int i = 0; i < count; i++) {
+    void warmStart(int from, int to) {
+        for (int i = from; i < to; i++) {
             float nx = normalX[i];
             float ny = normalY[i];
-            for (int p = firstPoint[i]; p < firstPoint[i + 1]; p++) {
+            for (int p = 2 * i; p < 2 * i + pointCount[i]; p++) {
                 float px = impulse[p] * nx - tangentImpulse[p] * ny;
                 float py = impulse[p] * ny + tangentImpulse[p] * nx;
                 applyToBodies(p, bodyA[i], bodyB[i], px, py);
@@ -240,25 +248,28 @@ final class ContactSolver {
     }
 
     /** Keeps the impulses for the next step. */
-    void storeImpulses() {
-        for (int p = 0; p < firstPoint[count]; p++) {
-            contacts.normalImpulse[source[p]] = impulse[p];
-            contacts.tangentImpulse[source[p]] = tangentImpulse[p];
+    void storeImpulses(int from, int to) {
+        for (int i = from; i < to; i++) {
+            int target = 2 * schedule.contactList[i];
+            for (int k = 0; k < pointCount[i]; k++) {
+                contacts.normalImpulse[target + k] = impulse[2 * i + k];
+                contacts.tangentImpulse[target + k] = tangentImpulse[2 * i + k];
+            }
         }
     }
 
     /** Makes points that hit something in this step bounce, after all pushing is done. */
-    void applyRestitution() {
-        for (int i = 0; i < count; i++) {
-            for (int p = firstPoint[i]; p < firstPoint[i + 1]; p++) {
+    void applyRestitution(int from, int to) {
+        for (int i = from; i < to; i++) {
+            for (int p = 2 * i; p < 2 * i + pointCount[i]; p++) {
                 if (restitution[p] > 0f && initialSpeed[p] < -RESTITUTION_THRESHOLD && maxImpulse[p] > 0f) {
-                    applyRestitution(i, p);
+                    bounce(i, p);
                 }
             }
         }
     }
 
-    private void applyRestitution(int i, int p) {
+    private void bounce(int i, int p) {
         int a = bodyA[i];
         int b = bodyB[i];
         float speed = relativeSpeed(p, a, b, normalX[i], normalY[i]);
@@ -269,25 +280,21 @@ final class ContactSolver {
         applyToBodies(p, a, b, applied * normalX[i], applied * normalY[i]);
     }
 
-    private void prepareContact(int contact, int a, int b) {
+    private void prepareContact(int i, int contact) {
         int slotA = HandlePool.slotUnchecked(contacts.shapeA[contact]);
         int slotB = HandlePool.slotUnchecked(contacts.shapeB[contact]);
-        int i = count;
-        count++;
-        bodyA[i] = a;
-        bodyB[i] = b;
+        bodyA[i] = schedule.position[contacts.bodyA[contact]];
+        bodyB[i] = schedule.position[contacts.bodyB[contact]];
+        pointCount[i] = contacts.pointCount[contact];
         normalX[i] = contacts.normalX[contact];
         normalY[i] = contacts.normalY[contact];
         // The product can overflow, but its root always fits.
         friction[i] = (float) Math.sqrt((double) shapes.friction[slotA] * shapes.friction[slotB]);
-        float bounce = Math.max(shapes.restitution[slotA], shapes.restitution[slotB]);
-        int first = firstPoint[i];
-        int points = contacts.pointCount[contact];
-        for (int k = 0; k < points; k++) {
-            restitution[first + k] = bounce;
-            preparePoint(i, first + k, 2 * contact + k);
+        float combined = Math.max(shapes.restitution[slotA], shapes.restitution[slotB]);
+        for (int k = 0; k < pointCount[i]; k++) {
+            restitution[2 * i + k] = combined;
+            preparePoint(i, 2 * i + k, 2 * contact + k);
         }
-        firstPoint[i + 1] = first + points;
     }
 
     private void preparePoint(int i, int p, int point) {
@@ -295,12 +302,13 @@ final class ContactSolver {
         int b = bodyB[i];
         float nx = normalX[i];
         float ny = normalY[i];
+        int ownerA = contacts.bodyA[point >> 1];
+        int ownerB = contacts.bodyB[point >> 1];
         // Subtracting nearby positions first keeps the anchors precise far from the world's origin.
-        float ax = contacts.pointX[point] - (bodies.centerX[a] - bodies.posX[a]);
-        float ay = contacts.pointY[point] - (bodies.centerY[a] - bodies.posY[a]);
-        float bx = ax + (bodies.centerX[a] - bodies.centerX[b]);
-        float by = ay + (bodies.centerY[a] - bodies.centerY[b]);
-        source[p] = point;
+        float ax = contacts.pointX[point] - (bodies.centerX[ownerA] - bodies.posX[ownerA]);
+        float ay = contacts.pointY[point] - (bodies.centerY[ownerA] - bodies.posY[ownerA]);
+        float bx = ax + (bodies.centerX[ownerA] - bodies.centerX[ownerB]);
+        float by = ay + (bodies.centerY[ownerA] - bodies.centerY[ownerB]);
         anchorAX[p] = ax;
         anchorAY[p] = ay;
         anchorBX[p] = bx;
@@ -318,42 +326,45 @@ final class ContactSolver {
     private float effectiveMass(int i, int a, int b, float x, float y) {
         float leverA = Vectors.cross(anchorAX[i], anchorAY[i], x, y);
         float leverB = Vectors.cross(anchorBX[i], anchorBY[i], x, y);
-        float inverse = bodies.inverseMass[a]
-                + bodies.inverseMass[b]
-                + bodies.inverseInertia[a] * leverA * leverA
-                + bodies.inverseInertia[b] * leverB * leverB;
+        float inverse = state.inverseMass[a]
+                + state.inverseMass[b]
+                + state.inverseInertia[a] * leverA * leverA
+                + state.inverseInertia[b] * leverB * leverB;
         // At least one body is dynamic, so this is only zero if its mass is too large for a float.
         return inverse > 0f ? 1f / inverse : 0f;
     }
 
     /** The speed of body B relative to body A at a contact point, in a direction given by a unit vector. */
     private float relativeSpeed(int i, int a, int b, float x, float y) {
-        float wa = bodies.angularVelocity[a];
-        float wb = bodies.angularVelocity[b];
-        float vx = bodies.velX[b] - wb * anchorBY[i] - (bodies.velX[a] - wa * anchorAY[i]);
-        float vy = bodies.velY[b] + wb * anchorBX[i] - (bodies.velY[a] + wa * anchorAX[i]);
+        float wa = state.angularVelocity[a];
+        float wb = state.angularVelocity[b];
+        float vx = state.velX[b] - wb * anchorBY[i] - (state.velX[a] - wa * anchorAY[i]);
+        float vy = state.velY[b] + wb * anchorBX[i] - (state.velY[a] + wa * anchorAX[i]);
         return Vectors.dot(vx, vy, x, y);
     }
 
     /** Applies an impulse to body B at a contact point, and its opposite to body A. */
     private void applyToBodies(int i, int a, int b, float px, float py) {
-        bodies.velX[a] -= bodies.inverseMass[a] * px;
-        bodies.velY[a] -= bodies.inverseMass[a] * py;
-        bodies.angularVelocity[a] -= bodies.inverseInertia[a] * Vectors.cross(anchorAX[i], anchorAY[i], px, py);
-        bodies.velX[b] += bodies.inverseMass[b] * px;
-        bodies.velY[b] += bodies.inverseMass[b] * py;
-        bodies.angularVelocity[b] += bodies.inverseInertia[b] * Vectors.cross(anchorBX[i], anchorBY[i], px, py);
+        if (a != SolverBodies.STATIC) {
+            state.velX[a] -= state.inverseMass[a] * px;
+            state.velY[a] -= state.inverseMass[a] * py;
+            state.angularVelocity[a] -= state.inverseInertia[a] * Vectors.cross(anchorAX[i], anchorAY[i], px, py);
+        }
+        if (b != SolverBodies.STATIC) {
+            state.velX[b] += state.inverseMass[b] * px;
+            state.velY[b] += state.inverseMass[b] * py;
+            state.angularVelocity[b] += state.inverseInertia[b] * Vectors.cross(anchorBX[i], anchorBY[i], px, py);
+        }
     }
 
     /** Replaces all arrays. Their contents are only needed within a step, so nothing is copied. */
     private void allocate(int capacity) {
         bodyA = new int[capacity];
         bodyB = new int[capacity];
-        firstPoint = new int[capacity + 1];
+        pointCount = new int[capacity];
         normalX = new float[capacity];
         normalY = new float[capacity];
         friction = new float[capacity];
-        source = new int[2 * capacity];
         anchorAX = new float[2 * capacity];
         anchorAY = new float[2 * capacity];
         anchorBX = new float[2 * capacity];
