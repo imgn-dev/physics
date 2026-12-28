@@ -21,8 +21,9 @@ public enum Scene {
     /** 5,000 circles, capsules, boxes and hexagons that have come to rest in a container. */
     PILE {
         @Override
-        World create() {
-            World world = new World(new WorldConfig().sleeping(false).initialCapacity(5_100));
+        World create(int workers) {
+            World world =
+                    new World(new WorldConfig().sleeping(false).workers(workers).initialCapacity(5_100));
             Material material = new Material();
             addWall(world, 0f, -1f, 41f, 1f, material);
             addWall(world, -41f, 100f, 1f, 102f, material);
@@ -49,8 +50,9 @@ public enum Scene {
     /** 1,275 boxes, stacked in 50 rows. */
     PYRAMID {
         @Override
-        World create() {
-            World world = new World(new WorldConfig().sleeping(false).initialCapacity(1_300));
+        World create(int workers) {
+            World world =
+                    new World(new WorldConfig().sleeping(false).workers(workers).initialCapacity(1_300));
             Material material = new Material();
             addWall(world, 0f, -1f, 50f, 1f, material);
             Shape box = Polygon.box(0.5f, 0.5f);
@@ -71,9 +73,12 @@ public enum Scene {
      */
     SPARSE {
         @Override
-        World create() {
-            World world =
-                    new World(new WorldConfig().gravity(0f, 0f).sleeping(false).initialCapacity(10_100));
+        World create(int workers) {
+            World world = new World(new WorldConfig()
+                    .gravity(0f, 0f)
+                    .sleeping(false)
+                    .workers(workers)
+                    .initialCapacity(10_100));
             Material material = new Material().restitution(1f).friction(0f);
             addWall(world, 0f, -201f, 202f, 1f, material);
             addWall(world, 0f, 201f, 202f, 1f, material);
@@ -93,8 +98,8 @@ public enum Scene {
         }
     };
 
-    /** Creates the scene and brings it into the state to measure. */
-    abstract World create();
+    /** Creates the scene, with a number of threads, and brings it into the state to measure. */
+    abstract World create(int workers);
 
     private static void addWall(World world, float x, float y, float halfWidth, float halfHeight, Material material) {
         int wall = world.createBody(new BodyDef().type(BodyType.STATIC).position(x, y));

@@ -13,6 +13,7 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
 /**
@@ -31,12 +32,22 @@ public class StepBenchmark {
     @Param
     private Scene scene = Scene.PILE;
 
+    /** The number of threads. */
+    @Param("1")
+    private int workers = 1;
+
     private World world = new World(new WorldConfig().initialCapacity(1));
 
     /** Creates the scene. */
     @Setup
     public void createWorld() {
-        world = scene.create();
+        world = scene.create(workers);
+    }
+
+    /** Stops the threads. */
+    @TearDown
+    public void closeWorld() {
+        world.close();
     }
 
     /** Runs one step. */
