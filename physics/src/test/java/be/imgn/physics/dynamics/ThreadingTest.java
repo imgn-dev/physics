@@ -18,22 +18,28 @@ class ThreadingTest {
 
     private static final Material PLAIN = new Material();
     private static final int STEPS = 400;
-    private static final long[] EXPECTED = simulate(1);
+    private static final long[] EXPECTED = simulate(new WorldConfig());
 
     @ParameterizedTest
     @ValueSource(ints = {2, 3, 4, 7})
     void resultsAreBitIdenticalForAnyNumberOfWorkers(int workers) {
-        assertThat(simulate(workers)).isEqualTo(EXPECTED);
+        assertThat(simulate(new WorldConfig().workers(workers))).isEqualTo(EXPECTED);
+    }
+
+    /** Only makes a difference if the JVM has the Vector API, which the build takes care of. */
+    @Test
+    void resultsAreBitIdenticalWithoutSimd() {
+        assertThat(simulate(new WorldConfig().simd(false))).isEqualTo(EXPECTED);
     }
 
     @Test
     void worldRemainsUsableAfterClosing() {
-        World world = create(3);
+        World world = create(new WorldConfig().workers(3));
         world.step();
         world.close();
         world.close();
         world.step();
-        World reference = create(1);
+        World reference = create(new WorldConfig());
         reference.step();
         reference.step();
         assertThat(fingerprint(world)).isEqualTo(fingerprint(reference));
@@ -41,7 +47,7 @@ class ThreadingTest {
 
     @Test
     void stepAllocatesNothingOnAnyThread() {
-        try (World world = create(3)) {
+        try (World world = create(new WorldConfig().workers(3))) {
             // Long enough for everything to have fallen down, so that no array still has to grow.
             for (int i = 0; i < 2 * STEPS; i++) {
                 world.step();
@@ -70,9 +76,9 @@ class ThreadingTest {
         }
     }
 
-    private static long[] simulate(int workers) {
+    private static long[] simulate(WorldConfig config) {
         long[] result = new long[STEPS];
-        try (World world = create(workers)) {
+        try (World world = create(config)) {
             Random random = new Random(3);
             int[] bodies = new int[2000];
             for (int i = 0; i < STEPS; i++) {
@@ -93,8 +99,8 @@ class ThreadingTest {
     }
 
     /** One large pile, several small stacks that fall asleep, a net of joints, and bodies that fly around. */
-    private static World create(int workers) {
-        World world = new World(new WorldConfig().workers(workers).initialCapacity(10));
+    private static World create(WorldConfig config) {
+        World world = new World(config.initialCapacity(10));
         int ground = world.createBody(new BodyDef().type(BodyType.STATIC).position(0f, -1f));
         world.addShape(ground, Polygon.box(200f, 1f), PLAIN);
         for (int side = -1; side <= 1; side += 2) {

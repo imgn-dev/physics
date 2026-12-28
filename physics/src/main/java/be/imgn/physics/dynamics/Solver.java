@@ -29,6 +29,9 @@ final class Solver {
     /** Whether the current task must push overlapping bodies apart. */
     private boolean push;
 
+    /** Whether no two constraints in the current task share a dynamic body. */
+    private boolean independent;
+
     private final WorkerPool.Task prepareContacts;
     private final WorkerPool.Task prepareJoints;
     private final WorkerPool.Task solveBlocks;
@@ -72,9 +75,9 @@ final class Solver {
         integrateVelocities = (from, to, worker) -> state.integrateVelocities(offset + from, offset + to, h);
         integratePositions = (from, to, worker) -> state.integratePositions(offset + from, offset + to, h);
         warmStartJoints = (from, to, worker) -> jointSolver.warmStart(offset + from, offset + to);
-        warmStartContacts = (from, to, worker) -> contactSolver.warmStart(offset + from, offset + to);
+        warmStartContacts = this::warmStartContacts;
         solveJoints = (from, to, worker) -> jointSolver.solve(offset + from, offset + to, push);
-        solveContacts = (from, to, worker) -> contactSolver.solve(offset + from, offset + to, inverseH, push);
+        solveContacts = this::solveContacts;
         applyRestitution = (from, to, worker) -> contactSolver.applyRestitution(offset + from, offset + to);
         storeImpulses = (from, to, worker) -> contactSolver.storeImpulses(offset + from, offset + to);
         storeBodies = (from, to, worker) -> state.store(schedule.bodyList, offset + from, offset + to);
@@ -140,17 +143,35 @@ final class Solver {
         forLargeBodies(storeBodies);
     }
 
+    private void warmStartContacts(int from, int to, int worker) {
+        if (independent) {
+            contactSolver.warmStartIndependent(offset + from, offset + to, worker);
+        } else {
+            contactSolver.warmStart(offset + from, offset + to);
+        }
+    }
+
+    private void solveContacts(int from, int to, int worker) {
+        if (independent) {
+            contactSolver.solveIndependent(offset + from, offset + to, worker, inverseH, push);
+        } else {
+            contactSolver.solve(offset + from, offset + to, inverseH, push);
+        }
+    }
+
     private void forLargeBodies(WorkerPool.Task task) {
         offset = schedule.smallBodyEnd();
         pool.run(task, schedule.bodyEnd - offset, BODY_BLOCK);
     }
 
     private void forEachColour(Colouring colouring, WorkerPool.Task task) {
+        independent = true;
         for (int colour = 0; colour < Colouring.OVERFLOW; colour++) {
             offset = colouring.start(colour);
             int count = colouring.end(colour) - offset;
             pool.run(task, count, CONSTRAINT_BLOCK);
         }
+        independent = false;
         offset = colouring.start(Colouring.OVERFLOW);
         task.run(0, colouring.end(Colouring.OVERFLOW) - offset, 0);
     }

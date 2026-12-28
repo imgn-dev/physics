@@ -19,6 +19,7 @@ public final class WorldConfig {
     private int substeps = DEFAULT_SUBSTEPS;
     private boolean sleeping = true;
     private int workers = 1;
+    private boolean simd = true;
     private int initialCapacity = DEFAULT_CAPACITY;
 
     /** Creates a configuration with the default values. */
@@ -113,6 +114,16 @@ public final class WorldConfig {
 
     int workers() {
         return workers;
+    }
+
+    /** Sets whether to use the Vector API if it is available. Only for tests, because it never affects the result. */
+    WorldConfig simd(boolean value) {
+        simd = value;
+        return this;
+    }
+
+    boolean simd() {
+        return simd;
     }
 
     /**

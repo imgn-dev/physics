@@ -3,6 +3,8 @@ package be.imgn.physics.dynamics;
 import be.imgn.physics.geometry.Shape;
 import be.imgn.physics.math.Checks;
 import be.imgn.physics.math.Vectors;
+import be.imgn.physics.simd.ContactKernel;
+import be.imgn.physics.simd.Kernels;
 import java.util.Objects;
 
 /**
@@ -17,6 +19,9 @@ import java.util.Objects;
  *
  * <p>The same calls in the same order give bit-identical results on the same machine and JVM, whatever the number of
  * workers. A world can use several threads internally, but only one thread at a time may call its methods.
+ *
+ * <p>If the JVM is started with {@code --add-modules jdk.incubator.vector}, the engine uses vector instructions to
+ * solve large piles faster. The results stay the same, but the first steps take longer, until the JIT compiler is done.
  */
 public final class World implements AutoCloseable {
 
@@ -49,7 +54,9 @@ public final class World implements AutoCloseable {
         islands = new Islands(bodies, contacts, joints, capacity);
         Schedule schedule = new Schedule(bodies, contacts, joints, islands, capacity);
         SolverBodies state = new SolverBodies(bodies, capacity + 1);
-        ContactSolver contactSolver = new ContactSolver(bodies, state, shapes, contacts, schedule, 2 * capacity);
+        ContactKernel kernel = config.simd() ? Kernels.contacts() : Kernels.none();
+        ContactSolver contactSolver =
+                new ContactSolver(bodies, state, shapes, contacts, schedule, kernel, config.workers(), 2 * capacity);
         JointSolver jointSolver = new JointSolver(bodies, state, joints, schedule, capacity);
         solver = new Solver(config, state, schedule, contactSolver, jointSolver, pool);
         queries = new Queries(bodies, shapes);

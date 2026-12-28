@@ -1,5 +1,6 @@
 package be.imgn.physics;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,6 +41,21 @@ class ArchitectureTest {
                 .mayOnlyBeAccessedByLayers("dynamics")
                 .whereLayer("geometry")
                 .mayOnlyBeAccessedByLayers("collision", "dynamics")
+                .check(classes);
+    }
+
+    @Test
+    void onlyOneClassNeedsTheVectorApi() {
+        JavaClasses classes = new ClassFileImporter()
+                .withImportOption(new DoNotIncludeTests())
+                .importPackages("be.imgn.physics");
+
+        noClasses()
+                .that()
+                .doNotHaveSimpleName("VectorContactKernel")
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("jdk.incubator..")
                 .check(classes);
     }
 }

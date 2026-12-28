@@ -42,6 +42,12 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <compilerArgs combine.children="append">
+            <!-- The optional Vector API is an incubating module, on purpose. -->
+            <arg>-Xlint:-incubating</arg>
+          </compilerArgs>
+        </configuration>
         <executions>
           <execution>
             <id>default-testCompile</id>
@@ -57,6 +63,23 @@
         <configuration>
           <useModulePath>false</useModulePath>
         </configuration>
+        <executions>
+          <!-- Everything that involves the solver must also work with the Vector API. -->
+          <execution>
+            <id>simd-test</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <argLine>--add-modules jdk.incubator.vector</argLine>
+              <includes>
+                <include>be/imgn/physics/dynamics/*Test.java</include>
+                <include>be/imgn/physics/simd/*Test.java</include>
+              </includes>
+              <reportNameSuffix>simd</reportNameSuffix>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>
