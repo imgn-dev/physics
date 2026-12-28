@@ -11,7 +11,8 @@ Measures the time of one `World.step()` in three scenes, with sleeping off and t
 java -jar benchmarks/target/benchmarks.jar -prof gc
 ```
 
-The score of `step` is the mean. Look for `p0.99` for the 99th percentile. Add `-p scene=PILE` to run one scene.
+The score of `step` is the mean. Look for `p0.99` for the 99th percentile. Add `-p scene=PILE` to run one scene,
+and `-p workers=1,2,4` to compare numbers of threads.
 
 The allocation rate is never exactly zero, because it includes JMH and the JVM. `SimulationTest` checks that a step
 itself allocates nothing.
@@ -31,3 +32,20 @@ the same code differed by 10% or more.
 "Before" is the first version with benchmarks, and "after" the one with the first round of optimisations: solving all
 points of a contact at once, a faster bounding box tree, a check of exact boxes before the narrow phase, and boxes
 that cover more steps of movement.
+
+### Threads
+
+The same machine, with 4 virtual processors, in a later session. "Before" is the last version without threads, and the
+other columns are the number of workers.
+
+| Scene     |        | Before |    1 |    2 |    4 |
+|-----------|--------|-------:|-----:|-----:|-----:|
+| `PILE`    | Mean   |   6.61 | 7.05 | 5.73 | 3.84 |
+|           | p99    |   7.80 | 8.22 | 7.03 | 4.78 |
+| `PYRAMID` | Mean   |   1.78 | 1.73 | 1.68 | 1.31 |
+|           | p99    |   2.15 | 2.28 | 2.27 | 1.54 |
+| `SPARSE`  | Mean   |   1.63 | 1.66 | 1.48 | 1.16 |
+|           | p99    |   2.10 | 2.42 | 1.86 | 1.43 |
+
+Scheduling, finding islands and changing the bounding box trees still take place on one thread. In `SPARSE`, updating
+the boxes and trees takes the largest part of a step.
