@@ -49,3 +49,31 @@ other columns are the number of workers.
 
 Scheduling, finding islands and changing the bounding box trees still take place on one thread. In `SPARSE`, updating
 the boxes and trees takes the largest part of a step.
+
+### Vector API
+
+The engine solves large piles faster if the JVM has the Vector API. To measure that:
+
+```
+java -jar benchmarks/target/benchmarks.jar -prof gc -p workers=1,4 \
+    -jvmArgsAppend "--add-modules jdk.incubator.vector"
+```
+
+Results of the same version without and with it, in another session in which the machine was slower:
+
+| Scene     |        | 1 worker | with SIMD | 4 workers | with SIMD |
+|-----------|--------|---------:|----------:|----------:|----------:|
+| `PILE`    | Mean   |     9.96 |      6.74 |      4.12 |      3.38 |
+|           | p99    |    15.63 |     10.49 |      5.77 |      4.43 |
+| `PYRAMID` | Mean   |     2.29 |      1.26 |      1.15 |      0.87 |
+|           | p99    |     3.60 |      1.47 |      1.38 |      1.20 |
+| `SPARSE`  | Mean   |     2.00 |      1.91 |      1.20 |      1.13 |
+|           | p99    |     3.11 |      2.98 |      1.86 |      1.50 |
+
+`SPARSE` has no large islands, so it hardly uses the kernel, and the difference there is noise.
+
+The first steps take longer with the Vector API, until the JIT compiler is done. In a new JVM, the first step of a
+pyramid took about 150 ms instead of 25, and the next nine about 27 ms each instead of 7. After 30 steps, it was faster.
+
+On x86 processors without AVX, the JVM has no vector instructions for comparisons, and the kernel is slower than the
+scalar solver. It has not been measured on ARM.
