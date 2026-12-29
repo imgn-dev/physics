@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joints · Physics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">Physics</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/physics">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">Physics</a></li>
+<li><a href="worlds.html">Worlds, bodies and shapes</a></li>
+<li><a href="joints.html" aria-current="page">Joints</a></li>
+<li><a href="queries.html">Queries and debug drawing</a></li>
+<li><a href="performance.html">Performance</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="joints">Joints</h1>
+<p>A joint connects two bodies, of which at least one is dynamic. It disappears with either of them.</p>
+<h2 id="revolute-joints">Revolute joints</h2>
+<p>A <a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/RevoluteJointDef.html"><code>RevoluteJointDef</code></a> pins two bodies together at one point, around
+which they turn freely, such as a hinge or a wheel on its axle:</p>
+<pre><code class="language-java">int ceiling = world.createBody(new BodyDef().type(BodyType.STATIC).position(0f, 10f));
+int pendulum = world.createBody(new BodyDef().position(2f, 10f));
+world.addShape(pendulum, Circle.of(0.3f), new Material());
+world.createJoint(new RevoluteJointDef().bodies(ceiling, pendulum).anchor(0f, 10f));
+</code></pre>
+<h2 id="distance-joints">Distance joints</h2>
+<p>A <a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/DistanceJointDef.html"><code>DistanceJointDef</code></a> keeps a point on one body at a fixed distance
+from a point on the other, like a stiff rod. The distance is that between the two anchors when the joint is created:</p>
+<pre><code class="language-java">int joint = world.createJoint(new DistanceJointDef()
+        .bodies(ceiling, pendulum)
+        .anchorA(0f, 10f)
+        .anchorB(2f, 10f));
+world.destroyJoint(joint);
+</code></pre>
+<p>All anchors are in world coordinates.</p>
+<h2 id="limits">Limits</h2>
+<p>Connected bodies don't collide with each other, unless the definition says <code>collideConnected(true)</code>. Joints are solved
+step by step, so a long chain that carries something much heavier than its links stretches. Make the links heavier, or
+the load lighter.</p>
+
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance · Physics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">Physics</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/physics">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">Physics</a></li>
+<li><a href="worlds.html">Worlds, bodies and shapes</a></li>
+<li><a href="joints.html">Joints</a></li>
+<li><a href="queries.html">Queries and debug drawing</a></li>
+<li><a href="performance.html" aria-current="page">Performance</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="performance">Performance</h1>
+<h2 id="threads">Threads</h2>
+<p>A world runs on the thread that calls <code>step</code>. To divide large scenes over several threads:</p>
+<pre><code class="language-java">try (World world = new World(new WorldConfig().workers(4))) {
+    world.step();
+}
+</code></pre>
+<p>The number includes the calling thread. Close a world with more than one worker, or its threads remain. More workers
+than processor cores make a step slower.</p>
+<p>Only one thread at a time may call the methods of a world, whatever the number of workers.</p>
+<h2 id="vector-instructions">Vector instructions</h2>
+<p>With the JVM's Vector API, the engine solves several contacts at a time. Start the JVM with:</p>
+<pre><code>java --add-modules jdk.incubator.vector ...
+</code></pre>
+<p>This helps in large piles, where at least 256 contacts and joints are connected to each other. The first steps take
+longer than without it, until the JIT compiler is done, so run some steps before showing anything. Leave it out on x86
+processors without AVX, where it makes the engine slower.</p>
+<h2 id="reproducible-results">Reproducible results</h2>
+<p>The same calls in the same order give the same results, bit for bit, on the same machine and JVM. Neither the number of
+workers nor the Vector API changes them.</p>
+<h2 id="memory">Memory</h2>
+<p>A step allocates nothing, unless there are more bodies or contacts than ever before. <code>WorldConfig.initialCapacity</code>
+reserves space for a number of bodies in advance.</p>
+<h2 id="benchmarks">Benchmarks</h2>
+<p>The repository has <a href="https://github.com/imgn-dev/physics/tree/main/benchmarks">JMH benchmarks and their results</a>.</p>
+
+</main>
+</div>
+</body>
+</html>

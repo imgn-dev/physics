@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Physics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">Physics</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/physics">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html" aria-current="page">Physics</a></li>
+<li><a href="worlds.html">Worlds, bodies and shapes</a></li>
+<li><a href="joints.html">Joints</a></li>
+<li><a href="queries.html">Queries and debug drawing</a></li>
+<li><a href="performance.html">Performance</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="physics">Physics</h1>
+<p>Physics is a 2D real-time rigid-body physics engine for Java. It simulates circles, capsules and convex polygons that
+collide, slide, bounce, stack and hang from joints. It has no dependencies, and a step allocates no memory once
+everything has settled, so the garbage collector has nothing to do.</p>
+<p>The library requires Java 25 or later. Every class is documented in the
+<a href="https://imgn.dev/physics/api/latest/">API documentation</a>.</p>
+<h2 id="setting-up">Setting up</h2>
+<pre><code class="language-xml">&lt;dependency&gt;
+  &lt;groupId&gt;be.imgn.physics&lt;/groupId&gt;
+  &lt;artifactId&gt;physics&lt;/artifactId&gt;
+  &lt;version&gt;${physics.version}&lt;/version&gt;
+&lt;/dependency&gt;
+</code></pre>
+<p>On the module path, add <code>requires be.imgn.physics;</code>.</p>
+<h2 id="a-first-simulation">A first simulation</h2>
+<p>This drops a box onto the ground, and prints how high it is during the first two seconds:</p>
+<pre><code class="language-java">World world = new World(new WorldConfig());
+
+int ground = world.createBody(new BodyDef().type(BodyType.STATIC).position(0f, -1f));
+world.addShape(ground, Polygon.box(50f, 1f), new Material());
+
+int box = world.createBody(new BodyDef().position(0f, 10f));
+world.addShape(box, Polygon.box(0.5f, 0.5f), new Material().friction(0.4f));
+
+for (int i = 0; i &lt; 120; i++) {
+    world.step();
+    System.out.println(world.posY(box));
+}
+</code></pre>
+<p>A step simulates 1/60 second by default. Call it as often as real time asks for, instead of once per frame, so that the
+simulation runs at the same speed on every screen.</p>
+<h2 id="the-guide">The guide</h2>
+<ul>
+<li><a href="worlds.html">Worlds, bodies and shapes</a>: the building blocks of a simulation.</li>
+<li><a href="joints.html">Joints</a>: connecting bodies.</li>
+<li><a href="queries.html">Queries and debug drawing</a>: finding out what is where.</li>
+<li><a href="performance.html">Performance</a>: threads, vector instructions and memory.</li>
+</ul>
+<h2 id="what-it-doesnt-do-yet">What it doesn't do yet</h2>
+<ul>
+<li>Fast objects are only checked where they are at each step, so a small one can pass through a thin wall.</li>
+<li>Every shape collides with every other shape, except for those of the same body and of bodies that a joint connects.</li>
+<li>Nothing reports that two shapes begin or stop touching.</li>
+<li>A body is either static or moved by the simulation. There are no platforms that follow a path of their own.</li>
+</ul>
+
+</main>
+</div>
+</body>
+</html>

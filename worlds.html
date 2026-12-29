@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worlds, bodies and shapes · Physics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html">Physics</a>
+<a href="api/latest/">API</a>
+<a href="https://github.com/imgn-dev/physics">GitHub</a>
+</header>
+<div class="layout">
+<nav aria-label="Guide">
+<ul>
+<li><a href="index.html">Physics</a></li>
+<li><a href="worlds.html" aria-current="page">Worlds, bodies and shapes</a></li>
+<li><a href="joints.html">Joints</a></li>
+<li><a href="queries.html">Queries and debug drawing</a></li>
+<li><a href="performance.html">Performance</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="worlds-bodies-and-shapes">Worlds, bodies and shapes</h1>
+<p>A <a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/World.html"><code>World</code></a> holds bodies. A body has a position, a rotation and a velocity, and
+consists of one or more shapes.</p>
+<h2 id="units">Units</h2>
+<p>Everything is in metres, kilograms, seconds and radians. The y axis points up, and positive angles are
+counter-clockwise. The engine is tuned for moving objects of about 10 centimetres to 10 metres, so convert pixels to
+metres instead of using them as they are.</p>
+<h2 id="handles">Handles</h2>
+<p>The world refers to bodies, shapes and joints by <code>int</code> handles. A handle becomes invalid when its object is destroyed,
+and passing it to a method then throws an <code>IllegalArgumentException</code>. Use <code>isValidBody</code>, <code>isValidShape</code> and
+<code>isValidJoint</code> to check. No handle is ever 0, so 0 can stand for the absence of an object.</p>
+<h2 id="the-world">The world</h2>
+<p><a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/WorldConfig.html"><code>WorldConfig</code></a> has the settings:</p>
+<pre><code class="language-java">World world = new World(new WorldConfig()
+        .gravity(0f, -9.81f)
+        .timestep(1f / 60f)
+        .substeps(4));
+</code></pre>
+<p>These are the defaults. More substeps make tall stacks steadier, at a proportional cost. The step has a fixed length:
+varying it makes the simulation less stable, and gives different results on every run.</p>
+<h2 id="bodies">Bodies</h2>
+<p>A body is dynamic unless its <a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/BodyDef.html"><code>BodyDef</code></a> says otherwise. A static body never
+moves by itself, and nothing can push it.</p>
+<pre><code class="language-java">int ball = world.createBody(new BodyDef().position(0f, 5f).velocity(3f, 0f));
+world.addShape(ball, Circle.of(0.5f), new Material().restitution(0.6f));
+
+world.applyImpulse(ball, 0f, 2f, world.posX(ball), world.posY(ball));
+world.setVelocity(ball, 0f, 0f, 1f);
+world.destroyBody(ball);
+</code></pre>
+<p>A force acts during the next step only, so call <code>applyForce</code> before every step for as long as it lasts. An impulse
+changes the velocity at once. Both take the point where they act, in world coordinates: away from the centre of mass,
+they also make the body turn.</p>
+<h2 id="shapes">Shapes</h2>
+<ul>
+<li><a href="api/latest/be.imgn.physics/be/imgn/physics/geometry/Circle.html"><code>Circle</code></a>: <code>Circle.of(radius)</code></li>
+<li><a href="api/latest/be.imgn.physics/be/imgn/physics/geometry/Capsule.html"><code>Capsule</code></a>: a line with a radius, which slides over small edges and suits
+characters</li>
+<li><a href="api/latest/be.imgn.physics/be/imgn/physics/geometry/Polygon.html"><code>Polygon</code></a>: <code>Polygon.box(halfWidth, halfHeight)</code>, or the convex hull of some
+points with <code>Polygon.convexHull(x1, y1, x2, y2, ...)</code></li>
+</ul>
+<p>Shapes are immutable, so many bodies can share one. Their coordinates are relative to the position of the body. For
+anything that isn't convex, add several shapes to the same body.</p>
+<h2 id="materials">Materials</h2>
+<p>A <a href="api/latest/be.imgn.physics/be/imgn/physics/dynamics/Material.html"><code>Material</code></a> gives a shape its density, friction and restitution. The defaults
+are 1, 0.6 and 0. A restitution of 1 bounces back as fast as it came. When two shapes touch, the square root of the
+product of their frictions counts, and the higher of their restitutions.</p>
+<h2 id="sleeping">Sleeping</h2>
+<p>Bodies that have hardly moved for half a second fall asleep, together with everything they touch. They then cost
+almost no time until something disturbs them. Turn this off with <code>WorldConfig.sleeping(false)</code>.</p>
+
+</main>
+</div>
+</body>
+</html>
