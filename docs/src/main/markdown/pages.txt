@@ -1,0 +1,7 @@
+# The pages of the guide, in the order of the navigation. index.md is the home page.
+
+index.md
+worlds.md
+joints.md
+queries.md
+performance.md

@@ -23,9 +23,12 @@
   <url>https://github.com/imgn-dev/physics</url>
 
   <modules>
+    <!-- Published. -->
     <module>physics</module>
+    <!-- Not published: the viewer, the JMH benchmarks, and the guide, which goes to GitHub Pages. -->
     <module>demo</module>
     <module>benchmarks</module>
+    <module>docs</module>
   </modules>
 
   <scm child.scm.connection.inherit.append.path="false"
@@ -36,5 +39,12 @@
     <url>https://github.com/imgn-dev/physics</url>
     <tag>HEAD</tag>
   </scm>
+
+  <properties>
+    <!-- Reproducible builds. A release sets it to the time of the commit it
+         releases (-Dproject.build.outputTimestamp, in release.yml and
+         scripts/release.sh); this value only serves other builds. -->
+    <project.build.outputTimestamp>2026-12-29T00:00:00Z</project.build.outputTimestamp>
+  </properties>
 
 </project>
